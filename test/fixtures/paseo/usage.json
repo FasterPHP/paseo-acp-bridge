@@ -1,0 +1,461 @@
+{
+  "paseo": "0.17.5",
+  "scenario": "usage",
+  "description": "One turn `usage` (own-1): thought and answer in two chunks each, a usage_update (used 1234 of 200000, cost 0.05 USD), usage on the prompt response.",
+  "agentId": "agent-1",
+  "ownMessageIds": [
+    "own-1"
+  ],
+  "live": [
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "usage",
+          "messageId": "own-1",
+          "clientMessageId": "own-1"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 1,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "thread_started",
+        "sessionId": "fake-session-1",
+        "provider": "fake"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "reasoning",
+          "text": "Counting "
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 2,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "reasoning",
+          "text": "the tokens."
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 3,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Usage: reported.",
+          "messageId": "t1-answer"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 4,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_completed",
+        "provider": "fake",
+        "turnId": "uuid-1",
+        "usage": {
+          "inputTokens": 1000,
+          "cachedInputTokens": 34,
+          "outputTokens": 200
+        }
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    }
+  ],
+  "refetch": {
+    "requestId": "uuid-3",
+    "agentId": "agent-1",
+    "agent": {
+      "id": "agent-1",
+      "provider": "fake",
+      "cwd": "<cwd>",
+      "workspaceId": "workspace-1",
+      "model": null,
+      "thinkingOptionId": null,
+      "effectiveThinkingOptionId": null,
+      "runtimeInfo": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "modeId": null,
+        "extra": {
+          "title": "usage",
+          "updatedAt": null
+        }
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+      "status": "idle",
+      "activeTurn": null,
+      "capabilities": {
+        "supportsStreaming": true,
+        "supportsSessionPersistence": true,
+        "supportsSessionListing": true,
+        "supportsDynamicModes": true,
+        "supportsMcpServers": true,
+        "supportsReasoningStream": true,
+        "supportsToolInvocations": true,
+        "supportsRewindConversation": false,
+        "supportsRewindFiles": false,
+        "supportsRewindBoth": false
+      },
+      "currentModeId": null,
+      "availableModes": [],
+      "features": [
+        {
+          "type": "toggle",
+          "id": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check",
+          "value": false
+        }
+      ],
+      "options": {},
+      "controls": [
+        {
+          "type": "toggle",
+          "key": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check"
+        }
+      ],
+      "pendingPermissions": [],
+      "persistence": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "nativeHandle": "fake-session-1",
+        "metadata": {
+          "provider": "acp",
+          "cwd": "<cwd>",
+          "title": "usage"
+        }
+      },
+      "title": "usage",
+      "labels": {},
+      "metadata": {},
+      "archivedAt": null,
+      "lastUsage": {
+        "inputTokens": 1000,
+        "cachedInputTokens": 34,
+        "outputTokens": 200,
+        "contextWindowMaxTokens": 200000,
+        "contextWindowUsedTokens": 1234
+      },
+      "requiresAttention": true,
+      "attentionReason": "finished",
+      "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+    },
+    "direction": "after",
+    "projection": "projected",
+    "epoch": "epoch-1",
+    "reset": false,
+    "staleCursor": false,
+    "gap": false,
+    "window": {
+      "minSeq": 1,
+      "maxSeq": 4,
+      "nextSeq": 5
+    },
+    "startCursor": {
+      "epoch": "epoch-1",
+      "seq": 1
+    },
+    "endCursor": {
+      "epoch": "epoch-1",
+      "seq": 4
+    },
+    "hasOlder": false,
+    "hasNewer": false,
+    "entries": [
+      {
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "usage",
+          "clientMessageId": "own-1",
+          "messageId": "own-1"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 1,
+        "seqEnd": 1,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 1,
+            "endSeq": 1
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      },
+      {
+        "provider": "fake",
+        "item": {
+          "type": "reasoning",
+          "text": "Counting the tokens."
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 2,
+        "seqEnd": 3,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 2,
+            "endSeq": 3
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": [
+          "reasoning_merge"
+        ]
+      },
+      {
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Usage: reported.",
+          "messageId": "t1-answer"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 4,
+        "seqEnd": 4,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 4,
+            "endSeq": 4
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      }
+    ],
+    "error": null
+  },
+  "pages": [
+    {
+      "requestId": "uuid-4",
+      "agentId": "agent-1",
+      "agent": {
+        "id": "agent-1",
+        "provider": "fake",
+        "cwd": "<cwd>",
+        "workspaceId": "workspace-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "effectiveThinkingOptionId": null,
+        "runtimeInfo": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "model": null,
+          "thinkingOptionId": null,
+          "modeId": null,
+          "extra": {
+            "title": "usage",
+            "updatedAt": null
+          }
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+        "status": "idle",
+        "activeTurn": null,
+        "capabilities": {
+          "supportsStreaming": true,
+          "supportsSessionPersistence": true,
+          "supportsSessionListing": true,
+          "supportsDynamicModes": true,
+          "supportsMcpServers": true,
+          "supportsReasoningStream": true,
+          "supportsToolInvocations": true,
+          "supportsRewindConversation": false,
+          "supportsRewindFiles": false,
+          "supportsRewindBoth": false
+        },
+        "currentModeId": null,
+        "availableModes": [],
+        "features": [
+          {
+            "type": "toggle",
+            "id": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check",
+            "value": false
+          }
+        ],
+        "options": {},
+        "controls": [
+          {
+            "type": "toggle",
+            "key": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check"
+          }
+        ],
+        "pendingPermissions": [],
+        "persistence": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "nativeHandle": "fake-session-1",
+          "metadata": {
+            "provider": "acp",
+            "cwd": "<cwd>",
+            "title": "usage"
+          }
+        },
+        "title": "usage",
+        "labels": {},
+        "metadata": {},
+        "archivedAt": null,
+        "lastUsage": {
+          "inputTokens": 1000,
+          "cachedInputTokens": 34,
+          "outputTokens": 200,
+          "contextWindowMaxTokens": 200000,
+          "contextWindowUsedTokens": 1234
+        },
+        "requiresAttention": true,
+        "attentionReason": "finished",
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+      },
+      "direction": "after",
+      "projection": "projected",
+      "epoch": "epoch-1",
+      "reset": false,
+      "staleCursor": false,
+      "gap": false,
+      "window": {
+        "minSeq": 1,
+        "maxSeq": 4,
+        "nextSeq": 5
+      },
+      "startCursor": {
+        "epoch": "epoch-1",
+        "seq": 1
+      },
+      "endCursor": {
+        "epoch": "epoch-1",
+        "seq": 4
+      },
+      "hasOlder": false,
+      "hasNewer": false,
+      "entries": [
+        {
+          "provider": "fake",
+          "item": {
+            "type": "user_message",
+            "text": "usage",
+            "clientMessageId": "own-1",
+            "messageId": "own-1"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 1,
+          "seqEnd": 1,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 1,
+              "endSeq": 1
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        },
+        {
+          "provider": "fake",
+          "item": {
+            "type": "reasoning",
+            "text": "Counting the tokens."
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 2,
+          "seqEnd": 3,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 2,
+              "endSeq": 3
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": [
+            "reasoning_merge"
+          ]
+        },
+        {
+          "provider": "fake",
+          "item": {
+            "type": "assistant_message",
+            "text": "Usage: reported.",
+            "messageId": "t1-answer"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 4,
+          "seqEnd": 4,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 4,
+              "endSeq": 4
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        }
+      ],
+      "error": null
+    }
+  ]
+}

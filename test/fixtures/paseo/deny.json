@@ -1,0 +1,671 @@
+{
+  "paseo": "0.17.5",
+  "scenario": "deny",
+  "description": "One turn `permission` (own-1); the snapshot's pendingPermissions read while it is open; another client answers `no`.",
+  "agentId": "agent-1",
+  "ownMessageIds": [
+    "own-1"
+  ],
+  "live": [
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "permission",
+          "messageId": "own-1",
+          "clientMessageId": "own-1"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 1,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "thread_started",
+        "sessionId": "fake-session-1",
+        "provider": "fake"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "tool_call",
+          "callId": "t1-permission",
+          "name": "edit",
+          "detail": {
+            "type": "edit",
+            "filePath": "<cwd>/notes.txt",
+            "newString": "notes\n"
+          },
+          "metadata": {
+            "kind": "edit",
+            "title": "Write notes.txt"
+          },
+          "status": "running",
+          "error": null
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 2,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "permission_requested",
+        "provider": "fake",
+        "request": {
+          "id": "uuid-3",
+          "provider": "acp",
+          "name": "edit",
+          "kind": "tool",
+          "title": "Write notes.txt",
+          "detail": {
+            "type": "edit",
+            "filePath": "<cwd>/notes.txt",
+            "newString": "notes\n"
+          },
+          "actions": [
+            {
+              "id": "yes",
+              "label": "Yes",
+              "behavior": "allow"
+            },
+            {
+              "id": "yes-always",
+              "label": "Yes, always",
+              "behavior": "allow"
+            },
+            {
+              "id": "no",
+              "label": "No",
+              "behavior": "deny"
+            }
+          ],
+          "metadata": {
+            "toolCallId": "t1-permission",
+            "rawRequest": {
+              "options": [
+                {
+                  "kind": "allow_once",
+                  "name": "Yes",
+                  "optionId": "yes"
+                },
+                {
+                  "kind": "allow_always",
+                  "name": "Yes, always",
+                  "optionId": "yes-always"
+                },
+                {
+                  "kind": "reject_once",
+                  "name": "No",
+                  "optionId": "no"
+                }
+              ],
+              "sessionId": "fake-session-1",
+              "toolCall": {
+                "kind": "edit",
+                "status": "pending",
+                "title": "Write notes.txt",
+                "toolCallId": "t1-permission"
+              }
+            },
+            "options": [
+              {
+                "kind": "allow_once",
+                "name": "Yes",
+                "optionId": "yes"
+              },
+              {
+                "kind": "allow_always",
+                "name": "Yes, always",
+                "optionId": "yes-always"
+              },
+              {
+                "kind": "reject_once",
+                "name": "No",
+                "optionId": "no"
+              }
+            ]
+          }
+        }
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "tool_call",
+          "callId": "t1-permission",
+          "name": "edit",
+          "detail": {
+            "type": "edit",
+            "filePath": "<cwd>/notes.txt",
+            "newString": "notes\n"
+          },
+          "metadata": {
+            "kind": "edit",
+            "title": "Write notes.txt"
+          },
+          "status": "failed",
+          "error": {
+            "message": "Tool call failed"
+          }
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 3,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Permission answer: no",
+          "messageId": "t1-answer"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 4,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_completed",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "permission_resolved",
+        "provider": "fake",
+        "requestId": "uuid-3",
+        "resolution": {
+          "behavior": "deny",
+          "selectedActionId": "no"
+        }
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    }
+  ],
+  "refetch": {
+    "requestId": "uuid-4",
+    "agentId": "agent-1",
+    "agent": {
+      "id": "agent-1",
+      "provider": "fake",
+      "cwd": "<cwd>",
+      "workspaceId": "workspace-1",
+      "model": null,
+      "thinkingOptionId": null,
+      "effectiveThinkingOptionId": null,
+      "runtimeInfo": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "modeId": null,
+        "extra": {
+          "title": "deny",
+          "updatedAt": null
+        }
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+      "status": "idle",
+      "activeTurn": null,
+      "capabilities": {
+        "supportsStreaming": true,
+        "supportsSessionPersistence": true,
+        "supportsSessionListing": true,
+        "supportsDynamicModes": true,
+        "supportsMcpServers": true,
+        "supportsReasoningStream": true,
+        "supportsToolInvocations": true,
+        "supportsRewindConversation": false,
+        "supportsRewindFiles": false,
+        "supportsRewindBoth": false
+      },
+      "currentModeId": null,
+      "availableModes": [],
+      "features": [
+        {
+          "type": "toggle",
+          "id": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check",
+          "value": false
+        }
+      ],
+      "options": {},
+      "controls": [
+        {
+          "type": "toggle",
+          "key": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check"
+        }
+      ],
+      "pendingPermissions": [],
+      "persistence": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "nativeHandle": "fake-session-1",
+        "metadata": {
+          "provider": "acp",
+          "cwd": "<cwd>",
+          "title": "deny"
+        }
+      },
+      "title": "deny",
+      "labels": {},
+      "metadata": {},
+      "archivedAt": null,
+      "requiresAttention": true,
+      "attentionReason": "finished",
+      "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+    },
+    "direction": "after",
+    "projection": "projected",
+    "epoch": "epoch-1",
+    "reset": false,
+    "staleCursor": false,
+    "gap": false,
+    "window": {
+      "minSeq": 1,
+      "maxSeq": 4,
+      "nextSeq": 5
+    },
+    "startCursor": {
+      "epoch": "epoch-1",
+      "seq": 1
+    },
+    "endCursor": {
+      "epoch": "epoch-1",
+      "seq": 4
+    },
+    "hasOlder": false,
+    "hasNewer": false,
+    "entries": [
+      {
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "permission",
+          "clientMessageId": "own-1",
+          "messageId": "own-1"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 1,
+        "seqEnd": 1,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 1,
+            "endSeq": 1
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      },
+      {
+        "provider": "fake",
+        "item": {
+          "type": "tool_call",
+          "callId": "t1-permission",
+          "name": "edit",
+          "detail": {
+            "type": "edit",
+            "filePath": "<cwd>/notes.txt",
+            "newString": "notes\n"
+          },
+          "metadata": {
+            "kind": "edit",
+            "title": "Write notes.txt"
+          },
+          "status": "failed",
+          "error": {
+            "message": "Tool call failed"
+          }
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 2,
+        "seqEnd": 3,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 2,
+            "endSeq": 3
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": [
+          "tool_lifecycle"
+        ]
+      },
+      {
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Permission answer: no",
+          "messageId": "t1-answer"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 4,
+        "seqEnd": 4,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 4,
+            "endSeq": 4
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      }
+    ],
+    "error": null
+  },
+  "pages": [
+    {
+      "requestId": "uuid-5",
+      "agentId": "agent-1",
+      "agent": {
+        "id": "agent-1",
+        "provider": "fake",
+        "cwd": "<cwd>",
+        "workspaceId": "workspace-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "effectiveThinkingOptionId": null,
+        "runtimeInfo": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "model": null,
+          "thinkingOptionId": null,
+          "modeId": null,
+          "extra": {
+            "title": "deny",
+            "updatedAt": null
+          }
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+        "status": "idle",
+        "activeTurn": null,
+        "capabilities": {
+          "supportsStreaming": true,
+          "supportsSessionPersistence": true,
+          "supportsSessionListing": true,
+          "supportsDynamicModes": true,
+          "supportsMcpServers": true,
+          "supportsReasoningStream": true,
+          "supportsToolInvocations": true,
+          "supportsRewindConversation": false,
+          "supportsRewindFiles": false,
+          "supportsRewindBoth": false
+        },
+        "currentModeId": null,
+        "availableModes": [],
+        "features": [
+          {
+            "type": "toggle",
+            "id": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check",
+            "value": false
+          }
+        ],
+        "options": {},
+        "controls": [
+          {
+            "type": "toggle",
+            "key": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check"
+          }
+        ],
+        "pendingPermissions": [],
+        "persistence": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "nativeHandle": "fake-session-1",
+          "metadata": {
+            "provider": "acp",
+            "cwd": "<cwd>",
+            "title": "deny"
+          }
+        },
+        "title": "deny",
+        "labels": {},
+        "metadata": {},
+        "archivedAt": null,
+        "requiresAttention": true,
+        "attentionReason": "finished",
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+      },
+      "direction": "after",
+      "projection": "projected",
+      "epoch": "epoch-1",
+      "reset": false,
+      "staleCursor": false,
+      "gap": false,
+      "window": {
+        "minSeq": 1,
+        "maxSeq": 4,
+        "nextSeq": 5
+      },
+      "startCursor": {
+        "epoch": "epoch-1",
+        "seq": 1
+      },
+      "endCursor": {
+        "epoch": "epoch-1",
+        "seq": 4
+      },
+      "hasOlder": false,
+      "hasNewer": false,
+      "entries": [
+        {
+          "provider": "fake",
+          "item": {
+            "type": "user_message",
+            "text": "permission",
+            "clientMessageId": "own-1",
+            "messageId": "own-1"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 1,
+          "seqEnd": 1,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 1,
+              "endSeq": 1
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        },
+        {
+          "provider": "fake",
+          "item": {
+            "type": "tool_call",
+            "callId": "t1-permission",
+            "name": "edit",
+            "detail": {
+              "type": "edit",
+              "filePath": "<cwd>/notes.txt",
+              "newString": "notes\n"
+            },
+            "metadata": {
+              "kind": "edit",
+              "title": "Write notes.txt"
+            },
+            "status": "failed",
+            "error": {
+              "message": "Tool call failed"
+            }
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 2,
+          "seqEnd": 3,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 2,
+              "endSeq": 3
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": [
+            "tool_lifecycle"
+          ]
+        },
+        {
+          "provider": "fake",
+          "item": {
+            "type": "assistant_message",
+            "text": "Permission answer: no",
+            "messageId": "t1-answer"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 4,
+          "seqEnd": 4,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 4,
+              "endSeq": 4
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        }
+      ],
+      "error": null
+    }
+  ],
+  "pendingPermissions": [
+    {
+      "id": "uuid-3",
+      "provider": "acp",
+      "name": "edit",
+      "kind": "tool",
+      "title": "Write notes.txt",
+      "detail": {
+        "type": "edit",
+        "filePath": "<cwd>/notes.txt",
+        "newString": "notes\n"
+      },
+      "actions": [
+        {
+          "id": "yes",
+          "label": "Yes",
+          "behavior": "allow"
+        },
+        {
+          "id": "yes-always",
+          "label": "Yes, always",
+          "behavior": "allow"
+        },
+        {
+          "id": "no",
+          "label": "No",
+          "behavior": "deny"
+        }
+      ],
+      "metadata": {
+        "toolCallId": "t1-permission",
+        "rawRequest": {
+          "options": [
+            {
+              "kind": "allow_once",
+              "name": "Yes",
+              "optionId": "yes"
+            },
+            {
+              "kind": "allow_always",
+              "name": "Yes, always",
+              "optionId": "yes-always"
+            },
+            {
+              "kind": "reject_once",
+              "name": "No",
+              "optionId": "no"
+            }
+          ],
+          "sessionId": "fake-session-1",
+          "toolCall": {
+            "kind": "edit",
+            "status": "pending",
+            "title": "Write notes.txt",
+            "toolCallId": "t1-permission"
+          }
+        },
+        "options": [
+          {
+            "kind": "allow_once",
+            "name": "Yes",
+            "optionId": "yes"
+          },
+          {
+            "kind": "allow_always",
+            "name": "Yes, always",
+            "optionId": "yes-always"
+          },
+          {
+            "kind": "reject_once",
+            "name": "No",
+            "optionId": "no"
+          }
+        ]
+      }
+    }
+  ]
+}

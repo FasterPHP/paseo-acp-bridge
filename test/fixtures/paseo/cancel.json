@@ -1,0 +1,371 @@
+{
+  "paseo": "0.17.5",
+  "scenario": "cancel",
+  "description": "One turn `held` (own-1), cancelled.",
+  "agentId": "agent-1",
+  "ownMessageIds": [
+    "own-1"
+  ],
+  "live": [
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "held",
+          "messageId": "own-1",
+          "clientMessageId": "own-1"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 1,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "thread_started",
+        "sessionId": "fake-session-1",
+        "provider": "fake"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Holding until cancelled.",
+          "messageId": "t1-answer"
+        },
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 2,
+      "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_canceled",
+        "provider": "fake",
+        "turnId": "uuid-1",
+        "reason": "Interrupted"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    }
+  ],
+  "refetch": {
+    "requestId": "uuid-3",
+    "agentId": "agent-1",
+    "agent": {
+      "id": "agent-1",
+      "provider": "fake",
+      "cwd": "<cwd>",
+      "workspaceId": "workspace-1",
+      "model": null,
+      "thinkingOptionId": null,
+      "effectiveThinkingOptionId": null,
+      "runtimeInfo": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "modeId": null,
+        "extra": {
+          "title": "cancel",
+          "updatedAt": null
+        }
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+      "status": "idle",
+      "activeTurn": null,
+      "capabilities": {
+        "supportsStreaming": true,
+        "supportsSessionPersistence": true,
+        "supportsSessionListing": true,
+        "supportsDynamicModes": true,
+        "supportsMcpServers": true,
+        "supportsReasoningStream": true,
+        "supportsToolInvocations": true,
+        "supportsRewindConversation": false,
+        "supportsRewindFiles": false,
+        "supportsRewindBoth": false
+      },
+      "currentModeId": null,
+      "availableModes": [],
+      "features": [
+        {
+          "type": "toggle",
+          "id": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check",
+          "value": false
+        }
+      ],
+      "options": {},
+      "controls": [
+        {
+          "type": "toggle",
+          "key": "auto_accept",
+          "label": "Auto Accept",
+          "description": "Automatically approves ACP permission prompts.",
+          "tooltip": "Auto accept permission prompts",
+          "icon": "shield-check"
+        }
+      ],
+      "pendingPermissions": [],
+      "persistence": {
+        "provider": "fake",
+        "sessionId": "fake-session-1",
+        "nativeHandle": "fake-session-1",
+        "metadata": {
+          "provider": "acp",
+          "cwd": "<cwd>",
+          "title": "cancel"
+        }
+      },
+      "title": "cancel",
+      "labels": {},
+      "metadata": {},
+      "archivedAt": null,
+      "requiresAttention": true,
+      "attentionReason": "finished",
+      "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+    },
+    "direction": "after",
+    "projection": "projected",
+    "epoch": "epoch-1",
+    "reset": false,
+    "staleCursor": false,
+    "gap": false,
+    "window": {
+      "minSeq": 1,
+      "maxSeq": 2,
+      "nextSeq": 3
+    },
+    "startCursor": {
+      "epoch": "epoch-1",
+      "seq": 1
+    },
+    "endCursor": {
+      "epoch": "epoch-1",
+      "seq": 2
+    },
+    "hasOlder": false,
+    "hasNewer": false,
+    "entries": [
+      {
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "held",
+          "clientMessageId": "own-1",
+          "messageId": "own-1"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 1,
+        "seqEnd": 1,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 1,
+            "endSeq": 1
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      },
+      {
+        "provider": "fake",
+        "item": {
+          "type": "assistant_message",
+          "text": "Holding until cancelled.",
+          "messageId": "t1-answer"
+        },
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "seqStart": 2,
+        "seqEnd": 2,
+        "sourceSeqRanges": [
+          {
+            "startSeq": 2,
+            "endSeq": 2
+          }
+        ],
+        "turnId": "uuid-1",
+        "collapsed": []
+      }
+    ],
+    "error": null
+  },
+  "pages": [
+    {
+      "requestId": "uuid-4",
+      "agentId": "agent-1",
+      "agent": {
+        "id": "agent-1",
+        "provider": "fake",
+        "cwd": "<cwd>",
+        "workspaceId": "workspace-1",
+        "model": null,
+        "thinkingOptionId": null,
+        "effectiveThinkingOptionId": null,
+        "runtimeInfo": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "model": null,
+          "thinkingOptionId": null,
+          "modeId": null,
+          "extra": {
+            "title": "cancel",
+            "updatedAt": null
+          }
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
+        "status": "idle",
+        "activeTurn": null,
+        "capabilities": {
+          "supportsStreaming": true,
+          "supportsSessionPersistence": true,
+          "supportsSessionListing": true,
+          "supportsDynamicModes": true,
+          "supportsMcpServers": true,
+          "supportsReasoningStream": true,
+          "supportsToolInvocations": true,
+          "supportsRewindConversation": false,
+          "supportsRewindFiles": false,
+          "supportsRewindBoth": false
+        },
+        "currentModeId": null,
+        "availableModes": [],
+        "features": [
+          {
+            "type": "toggle",
+            "id": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check",
+            "value": false
+          }
+        ],
+        "options": {},
+        "controls": [
+          {
+            "type": "toggle",
+            "key": "auto_accept",
+            "label": "Auto Accept",
+            "description": "Automatically approves ACP permission prompts.",
+            "tooltip": "Auto accept permission prompts",
+            "icon": "shield-check"
+          }
+        ],
+        "pendingPermissions": [],
+        "persistence": {
+          "provider": "fake",
+          "sessionId": "fake-session-1",
+          "nativeHandle": "fake-session-1",
+          "metadata": {
+            "provider": "acp",
+            "cwd": "<cwd>",
+            "title": "cancel"
+          }
+        },
+        "title": "cancel",
+        "labels": {},
+        "metadata": {},
+        "archivedAt": null,
+        "requiresAttention": true,
+        "attentionReason": "finished",
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+      },
+      "direction": "after",
+      "projection": "projected",
+      "epoch": "epoch-1",
+      "reset": false,
+      "staleCursor": false,
+      "gap": false,
+      "window": {
+        "minSeq": 1,
+        "maxSeq": 2,
+        "nextSeq": 3
+      },
+      "startCursor": {
+        "epoch": "epoch-1",
+        "seq": 1
+      },
+      "endCursor": {
+        "epoch": "epoch-1",
+        "seq": 2
+      },
+      "hasOlder": false,
+      "hasNewer": false,
+      "entries": [
+        {
+          "provider": "fake",
+          "item": {
+            "type": "user_message",
+            "text": "held",
+            "clientMessageId": "own-1",
+            "messageId": "own-1"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 1,
+          "seqEnd": 1,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 1,
+              "endSeq": 1
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        },
+        {
+          "provider": "fake",
+          "item": {
+            "type": "assistant_message",
+            "text": "Holding until cancelled.",
+            "messageId": "t1-answer"
+          },
+          "timestamp": "2026-01-01T00:00:00.000Z",
+          "seqStart": 2,
+          "seqEnd": 2,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 2,
+              "endSeq": 2
+            }
+          ],
+          "turnId": "uuid-1",
+          "collapsed": []
+        }
+      ],
+      "error": null
+    }
+  ]
+}
