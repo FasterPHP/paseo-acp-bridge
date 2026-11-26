@@ -61,6 +61,8 @@ export class AcpTestClient {
   /** The JSON-RPC IDs of permission requests not yet handed to the handler, in arrival order. */
   private readonly openRequests: (string | number)[] = [];
   private readonly withdrawn = new Set<string | number>();
+  /** The permission requests `nextPermission` has returned. */
+  private readonly handedOut = new Set<PendingPermission>();
 
   private constructor(options: AcpTestClientOptions) {
     this.permission = options.permission ?? { kind: "cancelled" };
@@ -214,11 +216,10 @@ export class AcpTestClient {
       .join("");
   }
 
-  /** Waits for a permission request that has not been answered yet. */
+  /** Waits for the next permission request not yet returned by an earlier call. */
   nextPermission(timeoutMs = 10_000): Promise<PendingPermission> {
-    const seen = new Set<PendingPermission>();
-    return this.waitFor(() => this.pending.find((entry) => !seen.has(entry)), timeoutMs, "a permission request").then((entry) => {
-      seen.add(entry);
+    return this.waitFor(() => this.pending.find((entry) => !this.handedOut.has(entry)), timeoutMs, "a permission request").then((entry) => {
+      this.handedOut.add(entry);
       return entry;
     });
   }

@@ -101,10 +101,8 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       expect(paseoMeta(initialize).daemon.state).toBe("unreachable");
       expect(started).toEqual({ started: true, method: "cli", target: readPidFile(home)!.listen });
       console.log(`started by paseo daemon start in ${Date.now() - sent} ms (initialize included)`);
-      // The same ACP connection now reaches the daemon: session/list passes the daemon check (the
-      // session handler answers it; until session/list is built it is method-not-found).
-      const list = await caught(client.connection.listSessions({})).catch(() => ({ code: 0, message: "answered", data: undefined }));
-      expect((list.data as { paseo?: unknown } | undefined)?.paseo).toBeUndefined();
+      // The same ACP connection now reaches the daemon: session/list is served.
+      expect((await client.connection.listSessions({})).sessions).toEqual([]);
       expect(await client.connection.extMethod("_paseo/daemon/start", {})).toMatchObject({ started: true, method: "none", alreadyRunning: true });
     } finally {
       await client.close();
