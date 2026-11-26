@@ -59,3 +59,28 @@ test("forwards, closes open sockets on a cut, refuses new ones until it ends, th
   expect(await roundTrip(after, "two")).toBe("two");
   after.destroy();
 });
+
+test("a stall swallows one direction while the connection stays open, until the next cut", async () => {
+  const { port } = await echo();
+  const proxy = await CutProxy.start({ target: `127.0.0.1:${port}` });
+  cleanups.push(() => proxy.close());
+  const socket = await connect(proxy.port);
+  expect(await roundTrip(socket, "one")).toBe("one");
+
+  proxy.stall("down");
+  const received: string[] = [];
+  socket.on("data", (data) => received.push(data.toString()));
+  socket.write("lost");
+  await Bun.sleep(200);
+  expect(received).toEqual([]);
+  expect(proxy.swallowed).toBe(4);
+  expect(socket.destroyed).toBe(false);
+
+  const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+  await proxy.cut(100);
+  await closed;
+  await proxy.restored();
+  const after = await connect(proxy.port);
+  expect(await roundTrip(after, "two")).toBe("two");
+  after.destroy();
+});

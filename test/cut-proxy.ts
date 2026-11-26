@@ -2,6 +2,11 @@
 // destroys every open connection and stops listening (new connections are refused) until the cut
 // ends, when it listens on the same port again. The bridge is pointed at it with `--host`, so a
 // test can cut the bridge's link to a scratch daemon while the daemon and other clients go on.
+//
+// `stall(direction)` swallows what flows one way while the connections stay open, so a test can
+// lose a request (`up`: the daemon never receives what the client writes) or only its answer
+// (`down`: the daemon acts, the client hears nothing) and then cut. A stall ends with the next cut;
+// the bytes swallowed are lost, so a stalled connection is only fit to be cut.
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 
 export interface CutProxyOptions {
@@ -24,6 +29,9 @@ export class CutProxy {
   private closed = false;
   /** Connections accepted so far (for tests). */
   accepted = 0;
+  private stalled: "up" | "down" | null = null;
+  /** Bytes swallowed by the current (or last) stall. */
+  swallowed = 0;
 
   private constructor(
     private readonly target: { host: string; port: number },
@@ -74,8 +82,23 @@ export class CutProxy {
     upstream.on("error", drop);
     client.on("close", drop);
     upstream.on("close", drop);
-    client.pipe(upstream);
-    upstream.pipe(client);
+    client.on("data", (chunk: Buffer) => {
+      if (this.stalled === "up") this.swallowed += chunk.length;
+      else upstream.write(chunk);
+    });
+    upstream.on("data", (chunk: Buffer) => {
+      if (this.stalled === "down") this.swallowed += chunk.length;
+      else client.write(chunk);
+    });
+  }
+
+  /**
+   * Swallows everything sent from now on in one direction: `up` from the client to the target,
+   * `down` from the target to the client. The connections stay open until the next `cut`.
+   */
+  stall(direction: "up" | "down"): void {
+    this.stalled = direction;
+    this.swallowed = 0;
   }
 
   private dropAll(): void {
@@ -98,6 +121,7 @@ export class CutProxy {
     if (this.isCut) throw new Error("the proxy is already cut");
     const stopped = this.stopListening();
     this.dropAll();
+    this.stalled = null;
     await stopped;
     this.cutEnded = new Promise((resolve, reject) => {
       this.cutTimer = setTimeout(() => {
