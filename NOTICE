@@ -1,0 +1,12 @@
+paseo-acp-bridge
+Copyright 2026 The paseo-acp-bridge authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Parts of the test fake provider (test/fake-provider/) are adapted from the fake-agent
+package of acp-tui (https://github.com/FasterPHP/acp-tui), also Apache-2.0; each adapted
+file names its source in its header.
+
+The libraries paseo-acp-bridge depends on (@getpaseo/client, @agentclientprotocol/sdk and
+their dependencies) are installed by "bun install" from their own packages and keep their
+own licences; they are not part of this repository.

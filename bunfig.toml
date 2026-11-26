@@ -1,0 +1,7 @@
+[install]
+exact = true
+
+[test]
+# preload.ts: a temporary HOME and PASEO_HOME for every test run, with PASEO_HOST and
+# PASEO_PASSWORD unset, so no test can reach the user's own daemon.
+preload = ["./test/preload.ts"]

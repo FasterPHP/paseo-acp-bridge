@@ -1,0 +1,25 @@
+#!/bin/sh
+# The paseo-acp-bridge launcher, for an ACP client's agent entry. It resolves its own real
+# path (so a symlink to it works), finds `bun` on the PATH or in ~/.bun/bin, and runs
+# src/main.ts with the arguments untouched (a `--` of its own first, which Bun drops).
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  dir=$(cd -P "$(dirname "$self")" && pwd)
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$dir/$target ;;
+  esac
+done
+here=$(cd -P "$(dirname "$self")" && pwd)
+root=$(dirname "$here")
+
+PATH="$PATH:$HOME/.bun/bin"
+if ! command -v bun >/dev/null 2>&1; then
+  echo "paseo-acp-bridge: bun was not found on the PATH or in ~/.bun/bin; install it from https://bun.sh" >&2
+  exit 127
+fi
+
+exec bun "$root/src/main.ts" -- "$@"
