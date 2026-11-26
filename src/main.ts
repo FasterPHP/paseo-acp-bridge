@@ -1,2 +1,146 @@
-// paseo-acp-bridge entry point.
-export {};
+// paseo-acp-bridge: an ACP agent over stdio for the agents of a Paseo daemon.
+//
+//   paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--debug]
+//
+// Start-up: the target is chosen (a mistake there, such as TARGET_AMBIGUOUS, is printed to stderr
+// with exit status 2 before any input is read), detection starts at once (`initialize` waits for
+// it), and the ACP agent serves stdin and stdout. When stdin closes the bridge detaches (releases
+// its subscriptions, leaves every agent running) and exits.
+import { Readable, Writable } from "node:stream";
+import { ndJsonStream } from "@agentclientprotocol/sdk";
+import { startBridge } from "./agent.ts";
+import { Daemon } from "./daemon.ts";
+import { DebugLog } from "./log.ts";
+import { stubSessionHandler, type SessionHandler } from "./sessions.ts";
+import { secretsOf, selectTarget, TargetError, type Target } from "./target.ts";
+import { BRIDGE_VERSION } from "./version.ts";
+
+export interface CliOptions {
+  provider?: string;
+  home?: string;
+  host?: string;
+  debug: boolean;
+  help: boolean;
+  version: boolean;
+}
+
+export class UsageError extends Error {
+  override readonly name = "UsageError";
+}
+
+export const USAGE = `usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--debug]
+
+An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
+
+  --provider <id>  the Paseo provider for new sessions
+  --home <dir>     the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
+  --host <host>    the daemon at this host (else PASEO_HOST)
+  --debug          log to stderr (also PASEO_ACP_BRIDGE_DEBUG=1)
+  --version        print the version
+`;
+
+export function parseArgs(argv: readonly string[]): CliOptions {
+  const options: CliOptions = { debug: false, help: false, version: false };
+  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const eq = arg.indexOf("=");
+    const name = arg.startsWith("--") && eq > 0 ? arg.slice(0, eq) : arg;
+    const inline = arg.startsWith("--") && eq > 0 ? arg.slice(eq + 1) : undefined;
+    const value = (): string => {
+      if (inline !== undefined) return inline;
+      const next = args[++i];
+      if (next === undefined) throw new UsageError(`${name} needs a value`);
+      return next;
+    };
+    switch (name) {
+      case "--provider":
+        options.provider = value();
+        break;
+      case "--home":
+        options.home = value();
+        break;
+      case "--host":
+        options.host = value();
+        break;
+      case "--debug":
+        options.debug = true;
+        break;
+      case "--help":
+      case "-h":
+        options.help = true;
+        break;
+      case "--version":
+        options.version = true;
+        break;
+      default:
+        throw new UsageError(`unknown argument ${JSON.stringify(arg.startsWith("--") ? name : arg)}`);
+    }
+  }
+  return options;
+}
+
+export interface MainOptions {
+  readonly argv: readonly string[];
+  readonly env?: Record<string, string | undefined>;
+  /** The session handler (the stub until the session methods are built). */
+  readonly handler?: SessionHandler;
+}
+
+/** Runs the bridge; resolves with the exit status. */
+export async function main(options: MainOptions): Promise<number> {
+  const env = options.env ?? process.env;
+  let cli: CliOptions;
+  let target: Target;
+  try {
+    cli = parseArgs(options.argv);
+    if (cli.help) {
+      process.stdout.write(USAGE);
+      return 0;
+    }
+    if (cli.version) {
+      process.stdout.write(`paseo-acp-bridge ${BRIDGE_VERSION}\n`);
+      return 0;
+    }
+    target = selectTarget({ ...(cli.home !== undefined ? { home: cli.home } : {}), ...(cli.host !== undefined ? { host: cli.host } : {}) }, env);
+  } catch (error) {
+    if (error instanceof TargetError) {
+      process.stderr.write(`paseo-acp-bridge: ${error.code}: ${error.message}\n`);
+      return 2;
+    }
+    if (error instanceof UsageError) {
+      process.stderr.write(`paseo-acp-bridge: ${error.message}\n\n${USAGE}`);
+      return 2;
+    }
+    throw error;
+  }
+
+  const debug = cli.debug || env.PASEO_ACP_BRIDGE_DEBUG === "1";
+  const log = new DebugLog(debug, () => secretsOf(target, env));
+  const daemon = new Daemon({ target, env, log, appVersion: BRIDGE_VERSION });
+  log.log("starting", { version: BRIDGE_VERSION, runtime: typeof Bun === "undefined" ? `node ${process.version}` : `bun ${Bun.version}`, target: target.kind === "host" ? target.description : target.home, source: target.source, provider: cli.provider ?? null });
+  const detection = daemon.detect();
+
+  const output = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>;
+  const input = Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>;
+  const bridge = startBridge({
+    stream: ndJsonStream(output, input),
+    daemon,
+    handler: options.handler ?? stubSessionHandler,
+    ...(cli.provider !== undefined ? { defaultProvider: cli.provider } : {}),
+    log,
+    detection,
+  });
+  await bridge.finished;
+  return 0;
+}
+
+if (import.meta.main) {
+  main({ argv: process.argv.slice(2) }).then(
+    (code) => process.exit(code),
+    (error: unknown) => {
+      process.stderr.write(`paseo-acp-bridge: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exit(1);
+    },
+  );
+}
