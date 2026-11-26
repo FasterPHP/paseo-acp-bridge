@@ -1,0 +1,67 @@
+{
+  "live": [
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "started",
+        "origin": "self"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Holding until cancelled."
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "cancelled",
+        "origin": "self",
+        "reason": "Interrupted"
+      }
+    }
+  ],
+  "load": [
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "own-1",
+          "content": {
+            "type": "text",
+            "text": "held"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Holding until cancelled."
+          }
+        }
+      }
+    }
+  ]
+}

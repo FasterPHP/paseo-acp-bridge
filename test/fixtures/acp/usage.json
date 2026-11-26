@@ -1,0 +1,113 @@
+{
+  "live": [
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "started",
+        "origin": "self"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "reasoning-epoch-1-2",
+          "content": {
+            "type": "text",
+            "text": "Counting "
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "reasoning-epoch-1-2",
+          "content": {
+            "type": "text",
+            "text": "the tokens."
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Usage: reported."
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "completed",
+        "origin": "self"
+      },
+      "usage": {
+        "inputTokens": 1000,
+        "cachedInputTokens": 34,
+        "outputTokens": 200
+      }
+    }
+  ],
+  "load": [
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "own-1",
+          "content": {
+            "type": "text",
+            "text": "usage"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "reasoning-epoch-1-2",
+          "content": {
+            "type": "text",
+            "text": "Counting the tokens."
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Usage: reported."
+          }
+        }
+      }
+    }
+  ]
+}

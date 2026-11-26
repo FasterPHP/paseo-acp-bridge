@@ -1,0 +1,85 @@
+{
+  "live": [
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "started",
+        "origin": "other"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "uuid-3",
+          "content": {
+            "type": "text",
+            "text": "fail"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "assistant-epoch-1-2",
+          "content": {
+            "type": "text",
+            "text": "[System Error] fake provider failure: the fail word\n\ncode: -32603\n\nfake provider failure: the fail word | code=-32603 | data={\"detail\":\"the fail word\"}"
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "failed",
+        "origin": "other",
+        "error": {
+          "message": "fake provider failure: the fail word",
+          "code": "-32603",
+          "diagnostic": "fake provider failure: the fail word | code=-32603 | data={\"detail\":\"the fail word\"}"
+        }
+      }
+    }
+  ],
+  "load": [
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "uuid-3",
+          "content": {
+            "type": "text",
+            "text": "fail"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "assistant-epoch-1-2",
+          "content": {
+            "type": "text",
+            "text": "[System Error] fake provider failure: the fail word\n\ncode: -32603\n\nfake provider failure: the fail word | code=-32603 | data={\"detail\":\"the fail word\"}"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,631 @@
+{
+  "live": [
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "started",
+        "origin": "self"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Fake reply to: hello there"
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-1",
+        "state": "completed",
+        "origin": "self"
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-3",
+        "state": "started",
+        "origin": "other"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "other-2",
+          "content": {
+            "type": "text",
+            "text": "please use tools"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "reasoning-epoch-1-4",
+          "content": {
+            "type": "text",
+            "text": "Thinking about the files."
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-read",
+          "title": "Read README.md",
+          "kind": "read",
+          "status": "completed",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "# Example\n"
+              }
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/README.md"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/README.md"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-edit",
+          "title": "Edit README.md",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "<cwd>/README.md",
+              "oldText": "# Example\n",
+              "newText": "# Example\n\nMore.\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/README.md"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/README.md"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-execute",
+          "title": "Run false",
+          "kind": "execute",
+          "status": "failed",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "$ false\ncommand failed\nexit code 1"
+              }
+            }
+          ],
+          "rawInput": {
+            "command": "false",
+            "cwd": "<cwd>"
+          },
+          "rawOutput": {
+            "exitCode": 1,
+            "error": "Tool call failed"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "Read the file",
+              "priority": "medium",
+              "status": "completed"
+            },
+            {
+              "content": "Edit the file",
+              "priority": "medium",
+              "status": "completed"
+            },
+            {
+              "content": "Run the check",
+              "priority": "medium",
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t2-answer",
+          "content": {
+            "type": "text",
+            "text": "Done with the tools."
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-3",
+        "state": "completed",
+        "origin": "other"
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-4",
+        "state": "started",
+        "origin": "self"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t3-permission",
+          "title": "Write notes.txt",
+          "kind": "edit",
+          "status": "in_progress",
+          "content": [
+            {
+              "type": "diff",
+              "path": "<cwd>/notes.txt",
+              "oldText": null,
+              "newText": "notes\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/notes.txt"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/notes.txt"
+          }
+        }
+      }
+    },
+    {
+      "type": "permission_requested",
+      "request": {
+        "id": "uuid-5",
+        "provider": "acp",
+        "name": "edit",
+        "kind": "tool",
+        "title": "Write notes.txt",
+        "detail": {
+          "type": "edit",
+          "filePath": "<cwd>/notes.txt",
+          "newString": "notes\n"
+        },
+        "actions": [
+          {
+            "id": "yes",
+            "label": "Yes",
+            "behavior": "allow"
+          },
+          {
+            "id": "yes-always",
+            "label": "Yes, always",
+            "behavior": "allow"
+          },
+          {
+            "id": "no",
+            "label": "No",
+            "behavior": "deny"
+          }
+        ],
+        "metadata": {
+          "toolCallId": "t3-permission",
+          "rawRequest": {
+            "options": [
+              {
+                "kind": "allow_once",
+                "name": "Yes",
+                "optionId": "yes"
+              },
+              {
+                "kind": "allow_always",
+                "name": "Yes, always",
+                "optionId": "yes-always"
+              },
+              {
+                "kind": "reject_once",
+                "name": "No",
+                "optionId": "no"
+              }
+            ],
+            "sessionId": "fake-session-1",
+            "toolCall": {
+              "kind": "edit",
+              "status": "pending",
+              "title": "Write notes.txt",
+              "toolCallId": "t3-permission"
+            }
+          },
+          "options": [
+            {
+              "kind": "allow_once",
+              "name": "Yes",
+              "optionId": "yes"
+            },
+            {
+              "kind": "allow_always",
+              "name": "Yes, always",
+              "optionId": "yes-always"
+            },
+            {
+              "kind": "reject_once",
+              "name": "No",
+              "optionId": "no"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "permission_resolved",
+      "requestId": "uuid-5",
+      "resolution": {
+        "behavior": "allow",
+        "selectedActionId": "yes-always"
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "t3-permission",
+          "title": "Write notes.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "<cwd>/notes.txt",
+              "oldText": null,
+              "newText": "notes\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/notes.txt"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/notes.txt"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t3-answer",
+          "content": {
+            "type": "text",
+            "text": "Permission answer: yes-always"
+          }
+        }
+      }
+    },
+    {
+      "type": "turn",
+      "params": {
+        "sessionId": "agent-1",
+        "turnId": "uuid-4",
+        "state": "completed",
+        "origin": "self"
+      }
+    }
+  ],
+  "load": [
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "own-1",
+          "content": {
+            "type": "text",
+            "text": "hello there"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t1-answer",
+          "content": {
+            "type": "text",
+            "text": "Fake reply to: hello there"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "other-2",
+          "content": {
+            "type": "text",
+            "text": "please use tools"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "reasoning-epoch-1-4",
+          "content": {
+            "type": "text",
+            "text": "Thinking about the files."
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-read",
+          "title": "Read README.md",
+          "kind": "read",
+          "status": "completed",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "# Example\n"
+              }
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/README.md"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/README.md"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-edit",
+          "title": "Edit README.md",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "<cwd>/README.md",
+              "oldText": "# Example\n",
+              "newText": "# Example\n\nMore.\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/README.md"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/README.md"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t2-execute",
+          "title": "Run false",
+          "kind": "execute",
+          "status": "failed",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "$ false\ncommand failed\nexit code 1"
+              }
+            }
+          ],
+          "rawInput": {
+            "command": "false",
+            "cwd": "<cwd>"
+          },
+          "rawOutput": {
+            "exitCode": 1,
+            "error": "Tool call failed"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "Read the file",
+              "priority": "medium",
+              "status": "completed"
+            },
+            {
+              "content": "Edit the file",
+              "priority": "medium",
+              "status": "completed"
+            },
+            {
+              "content": "Run the check",
+              "priority": "medium",
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t2-answer",
+          "content": {
+            "type": "text",
+            "text": "Done with the tools."
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "messageId": "own-3",
+          "content": {
+            "type": "text",
+            "text": "permission please"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "t3-permission",
+          "title": "Write notes.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "<cwd>/notes.txt",
+              "oldText": null,
+              "newText": "notes\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/notes.txt"
+            }
+          ],
+          "rawInput": {
+            "path": "<cwd>/notes.txt"
+          }
+        }
+      }
+    },
+    {
+      "type": "update",
+      "notification": {
+        "sessionId": "agent-1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "t3-answer",
+          "content": {
+            "type": "text",
+            "text": "Permission answer: yes-always"
+          }
+        }
+      }
+    }
+  ]
+}
