@@ -1,0 +1,74 @@
+// The session side of the bridge: the interface the ACP agent (src/agent.ts) hands its session
+// methods to, and, until those methods are built, a stub that refuses each of them.
+//
+// The agent has already done what is common to every method before it calls a handler: it has
+// answered `initialize`, and for `session/list`, `session/new`, `session/load` and `session/resume`
+// it has made sure the daemon is connected (else the client got `daemon_unreachable`), so
+// `context.connection()` returns the live connection there. `session/prompt` and `session/cancel`
+// get no such check: a session already open decides for itself what a lost connection means.
+import {
+  RequestError,
+  type AgentSideConnection,
+  type CancelNotification,
+  type ClientCapabilities,
+  type ListSessionsRequest,
+  type ListSessionsResponse,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
+  type NewSessionRequest,
+  type NewSessionResponse,
+  type PromptRequest,
+  type PromptResponse,
+  type ResumeSessionRequest,
+  type ResumeSessionResponse,
+} from "@agentclientprotocol/sdk";
+import type { Daemon } from "./daemon.ts";
+import type { DebugLog } from "./log.ts";
+import type { PaseoConnection } from "./paseo-adapter.ts";
+
+/** What a session handler can reach. */
+export interface BridgeContext {
+  /** The ACP connection to the client: `sessionUpdate`, `requestPermission`, `notify`, `request`. */
+  readonly client: AgentSideConnection;
+  /** The daemon: `status`, `info()`, `require()`, `onConnectionChange()`. */
+  readonly daemon: Daemon;
+  /** The live connection; throws `daemon_unreachable` when there is none. */
+  connection(): PaseoConnection;
+  /** The provider for `session/new` when the request names none (`--provider`). */
+  readonly defaultProvider: string | undefined;
+  /** What the client advertised in `initialize` (undefined before it). */
+  clientCapabilities(): ClientCapabilities | undefined;
+  /** Sends a `_paseo/*` (or other extension) notification; errors are logged, never thrown. */
+  notify(method: string, params: Record<string, unknown>): Promise<void>;
+  readonly log: DebugLog;
+}
+
+/** The bridge's session methods. Each is called by the agent with the request as ACP gives it. */
+export interface SessionHandler {
+  listSessions(params: ListSessionsRequest, context: BridgeContext): Promise<ListSessionsResponse>;
+  newSession(params: NewSessionRequest, context: BridgeContext): Promise<NewSessionResponse>;
+  loadSession(params: LoadSessionRequest, context: BridgeContext): Promise<LoadSessionResponse>;
+  resumeSession(params: ResumeSessionRequest, context: BridgeContext): Promise<ResumeSessionResponse>;
+  prompt(params: PromptRequest, context: BridgeContext): Promise<PromptResponse>;
+  cancel(params: CancelNotification, context: BridgeContext): Promise<void>;
+  /** The client left (stdin closed): release subscriptions and leave every agent as it is. */
+  detach?(context: BridgeContext): Promise<void>;
+}
+
+function notYet(method: string): never {
+  throw new RequestError(-32601, `${method} is not available in this version of paseo-acp-bridge`, { method });
+}
+
+/**
+ * STUB: refuses every session method with "method not found". The session waves replace it with
+ * the real handler (list with `_meta.paseo`, load with backfill, resume, new, prompt with the turn
+ * rule, cancel, detach). Until then the daemon checks in front of it are what can be tested.
+ */
+export const stubSessionHandler: SessionHandler = {
+  listSessions: async () => notYet("session/list"),
+  newSession: async () => notYet("session/new"),
+  loadSession: async () => notYet("session/load"),
+  resumeSession: async () => notYet("session/resume"),
+  prompt: async () => notYet("session/prompt"),
+  cancel: async () => undefined,
+};
