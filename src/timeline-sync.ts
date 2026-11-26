@@ -127,11 +127,12 @@ export class TimelineBackfill {
   private pageCursor: TimelinePosition | null;
   private finished = false;
   private resetReason: ResetReason | null = null;
+  readonly cursor: TimelineCursor;
+  private readonly limit: number;
 
-  constructor(
-    readonly cursor: TimelineCursor,
-    private readonly limit = 200,
-  ) {
+  constructor(cursor: TimelineCursor, limit = 200) {
+    this.cursor = cursor;
+    this.limit = limit;
     this.pageCursor = cursor.position;
   }
 
