@@ -11,7 +11,8 @@ import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { startBridge } from "./agent.ts";
 import { Daemon } from "./daemon.ts";
 import { DebugLog } from "./log.ts";
-import { stubSessionHandler, type SessionHandler } from "./sessions.ts";
+import { createSessionHandler } from "./session-handler.ts";
+import type { SessionHandler } from "./sessions.ts";
 import { secretsOf, selectTarget, TargetError, type Target } from "./target.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
@@ -83,7 +84,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
 export interface MainOptions {
   readonly argv: readonly string[];
   readonly env?: Record<string, string | undefined>;
-  /** The session handler (the stub until the session methods are built). */
+  /** The session handler (default: the real one, src/session-handler.ts). */
   readonly handler?: SessionHandler;
 }
 
@@ -126,7 +127,7 @@ export async function main(options: MainOptions): Promise<number> {
   const bridge = startBridge({
     stream: ndJsonStream(output, input),
     daemon,
-    handler: options.handler ?? stubSessionHandler,
+    handler: options.handler ?? createSessionHandler(),
     ...(cli.provider !== undefined ? { defaultProvider: cli.provider } : {}),
     log,
     detection,

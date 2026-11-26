@@ -1,5 +1,6 @@
 // The session side of the bridge: the interface the ACP agent (src/agent.ts) hands its session
-// methods to, and, until those methods are built, a stub that refuses each of them.
+// methods to (implemented by src/session-handler.ts), and a stub that refuses each of them, for
+// tests of the agent alone.
 //
 // The agent has already done what is common to every method before it calls a handler: it has
 // answered `initialize`, and for `session/list`, `session/new`, `session/load` and `session/resume`
@@ -59,11 +60,7 @@ function notYet(method: string): never {
   throw new RequestError(-32601, `${method} is not available in this version of paseo-acp-bridge`, { method });
 }
 
-/**
- * STUB: refuses every session method with "method not found". The session waves replace it with
- * the real handler (list with `_meta.paseo`, load with backfill, resume, new, prompt with the turn
- * rule, cancel, detach). Until then the daemon checks in front of it are what can be tested.
- */
+/** Refuses every session method with "method not found" (for tests of the agent without sessions). */
 export const stubSessionHandler: SessionHandler = {
   listSessions: async () => notYet("session/list"),
   newSession: async () => notYet("session/new"),
