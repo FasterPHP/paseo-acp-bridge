@@ -9,6 +9,14 @@ Status: an early skeleton, not yet released. Interfaces may change without notic
 - [Bun](https://bun.sh) 1.3.14 or later.
 - A Paseo daemon (`@getpaseo/cli`), for real use and for the opt-in daemon tests.
 
+## Usage
+
+```sh
+bin/paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--debug]
+```
+
+The daemon is chosen as the Paseo CLI chooses it: `--home` or `--host`, else `PASEO_HOME` or `PASEO_HOST`, else `~/.paseo`; a home and a host given together is an error (`TARGET_AMBIGUOUS`, exit status 2). A home's daemon is reached at the address it publishes in `<home>/paseo.pid`. When the daemon is not running, `initialize` still succeeds and says so in `agentCapabilities._meta.paseo.daemon`; the session methods then fail with a message that names the daemon and the command that starts it, and a client may ask the bridge to start it with `_paseo/daemon/start`. `--debug` (or `PASEO_ACP_BRIDGE_DEBUG=1`) logs to stderr, never with a password or credential.
+
 ## Development
 
 ```sh
