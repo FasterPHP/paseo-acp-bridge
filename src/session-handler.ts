@@ -23,6 +23,8 @@ export const LIST_MAX_PAGES = 50;
 export interface SessionHandlerOptions {
   /** Entries per `timeline.refetch` page in a load (default 200; `PASEO_ACP_BRIDGE_PAGE_LIMIT`, for tests). */
   readonly pageLimit?: number;
+  /** A pause between logging a send and writing it (default none; `PASEO_ACP_BRIDGE_TEST_SEND_DELAY_MS`, for tests that cut the link at that moment). */
+  readonly sendDelayMs?: number;
 }
 
 /** A path compared as the file system sees it (symbolic links resolved when it exists). */
@@ -92,6 +94,8 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   const sessions = new Map<string, BridgedSession>();
   const envLimit = Number(process.env.PASEO_ACP_BRIDGE_PAGE_LIMIT);
   const pageLimit = options.pageLimit ?? (Number.isInteger(envLimit) && envLimit > 0 ? envLimit : 200);
+  const envDelay = Number(process.env.PASEO_ACP_BRIDGE_TEST_SEND_DELAY_MS);
+  const sendDelayMs = options.sendDelayMs ?? (Number.isInteger(envDelay) && envDelay > 0 ? envDelay : 0);
   const labels = new Map<string, string | undefined>();
 
   async function labelOf(connection: PaseoConnection, provider: string): Promise<string | undefined> {
@@ -107,6 +111,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       handle: connection.api.agents.ref(agentId),
       io: { client: context.client, connection: () => context.connection(), notify: context.notify, log: context.log },
       pageLimit,
+      sendDelayMs,
     });
     sessions.set(agentId, session);
     return session;

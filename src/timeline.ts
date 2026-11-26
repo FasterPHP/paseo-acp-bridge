@@ -55,6 +55,12 @@ export interface PaseoTurnParams {
   readonly error?: { readonly message: string; readonly code?: string; readonly diagnostic?: string };
   /** For `cancelled`: Paseo's reason (`Interrupted` for a cancel). */
   readonly reason?: string;
+  /**
+   * Set when the bridge learnt of this start or end only after a reconnect, from the recovered
+   * timeline and the agent snapshot (Paseo keeps no turn events for a late reader), so an end's
+   * state is inferred: `failed` when the turn's items hold an error, else `completed`.
+   */
+  readonly recovered?: true;
 }
 
 /** What one Paseo event becomes. The wiring sends updates and notifications and acts on the rest. */
@@ -329,6 +335,11 @@ export class TimelineMapper {
 
   isOwnMessage(clientMessageId: string | undefined): boolean {
     return clientMessageId !== undefined && this.own.has(clientMessageId);
+  }
+
+  /** Records the origin of a turn whose start was missed (seen first in a gap recovery), for its end. */
+  noteTurn(turnId: string, origin: TurnOrigin): void {
+    this.turnOrigins.set(turnId, origin);
   }
 
   /** The origin recorded for a turn, if it was seen. */

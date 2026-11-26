@@ -101,7 +101,7 @@ export class TimelineCursor {
 }
 
 /** Why a backfill or recovery cannot be exact: the bridge sends `_paseo/timeline_reset` with it. */
-export type ResetReason = "reset" | "stale_cursor" | "gap" | "epoch_changed" | "replacement";
+export type ResetReason = "reset" | "stale_cursor" | "gap" | "epoch_changed" | "replacement" | "unreadable";
 
 export type PageResult =
   /** Entries to map, in order, each with whether it overlaps rows already sent; `done` when no page follows. */

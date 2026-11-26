@@ -19,6 +19,8 @@ The daemon is chosen as the Paseo CLI chooses it: `--home` or `--host`, else `PA
 
 Each Paseo agent is one ACP session whose ID is the agent ID. `session/list` lists the daemon's agents that are not archived (filtered by `cwd` when the request gives one); `session/load` replays the whole history before it answers; `session/resume` subscribes without replaying; `session/new` creates an agent with `--provider` (or `_meta.paseo.provider`). A prompt is answered when its own turn ends, and is refused with `turn_running` while a turn another Paseo client started is running. Turns started anywhere are reported as `_paseo/turn`, and a permission answered on another client is withdrawn with `_paseo/permission_resolved` followed by `$/cancel_request`. Every `_paseo/*` notification and `_meta.paseo` field is optional for a client. When the client leaves, the bridge releases its subscriptions and leaves every agent running.
 
+When the link to the daemon drops, the bridge sends `_paseo/connection` (`reconnecting`, then `connected`) and keeps open prompts open. After the reconnect it fetches what it missed and sends each missed update once, ends turns that ended meanwhile, withdraws permission requests answered elsewhere and issues those still open; when the daemon's history was replaced or cannot be read after the bridge's position (a restarted daemon starts a new epoch), it sends `_paseo/timeline_reset` instead, and a client should load the session again. A prompt is never sent twice: if the link dropped before the daemon confirmed it, the bridge waits for its turn when the daemon has it, and otherwise fails it with `delivery_unconfirmed`.
+
 ## Development
 
 ```sh

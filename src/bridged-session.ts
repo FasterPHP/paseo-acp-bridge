@@ -16,10 +16,17 @@
 //   resolves a request still open here, `_paseo/permission_resolved` and then `$/cancel_request`;
 //   when this client's answer lost, `_paseo/permission_resolved` with the real outcome.
 //
-// Hooks for reconnect and gap recovery (not built yet): `cursor` holds what was sent; a live `gap`
-// calls `onGap`, and `subscription_restored` arrives at `onRestored`, where a recovery would buffer
-// live events, refetch after `cursor.position`, and re-read the snapshot (open prompt, pending
-// permissions).
+// - Gap recovery (design 7.7): after a reconnect (`subscription_restored`) every later live event
+//   is held, the timeline is fetched after `cursor` page by page and each missed row sent once
+//   (an entry overlapping rows already sent gives only what is new), then the held events not
+//   already covered, then the agent snapshot is read again: turns that ended during the cut are
+//   ended here (Paseo keeps no turn events for a late reader), requests answered meanwhile are
+//   withdrawn, requests still open are issued once. A live event that skips positions starts the
+//   same fetch. When Paseo says the history was replaced or cannot be read after the cursor, the
+//   client gets `_paseo/timeline_reset` instead, and live events go on from the tail.
+// - Delivery check: a prompt whose send lost its acknowledgement (the connection dropped after it
+//   was written) is never sent again; the recovery looks for its client message ID in the
+//   timeline, and waits for that turn when found, or fails the prompt with `delivery_unconfirmed`.
 import { RequestError, type AgentSideConnection, type PromptResponse, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { PaseoAgent, PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client";
 import type { AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
@@ -27,8 +34,8 @@ import { bridgeError } from "./errors.ts";
 import type { DebugLog } from "./log.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
 import { permissionResolvedParams, toPaseoResponse, toRequestPermission } from "./permissions.ts";
-import { TimelineMapper, usageUpdate, type MappedOutput, type PaseoTimelinePage, type PaseoTurnParams } from "./timeline.ts";
-import { TimelineBackfill, TimelineCursor } from "./timeline-sync.ts";
+import { TimelineMapper, usageUpdate, type MappedOutput, type PaseoTimelineEntry, type PaseoTimelinePage, type PaseoTurnParams } from "./timeline.ts";
+import { TimelineBackfill, TimelineCursor, type ResetReason } from "./timeline-sync.ts";
 
 export const TURN_NOTIFICATION = "_paseo/turn";
 export const PERMISSION_RESOLVED_NOTIFICATION = "_paseo/permission_resolved";
@@ -48,6 +55,12 @@ export const START_FLUSH_MS = 200;
 /** The bound on the snapshot reads the bridge makes on its own (usage, the turn rule). */
 export const SNAPSHOT_TIMEOUT_MS = 3000;
 
+/** The bound on each `timeline.refetch` of a recovery. */
+export const REFETCH_TIMEOUT_MS = 15_000;
+
+export const DELIVERY_UNCONFIRMED_MESSAGE =
+  "the prompt may not have reached Paseo: the connection was lost before the daemon confirmed it, and it is not in the agent's timeline; it was not sent again";
+
 export const TURN_RUNNING_MESSAGE = "a turn started on another Paseo client is running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
@@ -61,6 +74,8 @@ export interface SessionIo {
 
 interface OpenPrompt {
   readonly clientMessageId: string;
+  /** `unconfirmed`: written to the daemon, but the connection was lost before its acknowledgement. */
+  delivery: "sending" | "acknowledged" | "unconfirmed";
   /** The Paseo turn the prompt's message landed in, once known. */
   turnId: string | null;
   cancelRequested: boolean;
@@ -87,6 +102,18 @@ function timeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   ]);
 }
 
+/**
+ * Whether a failed send may still have reached the daemon: the SDK wrote it, then lost the
+ * connection (`outcome: "unknown"`) or the answer's deadline passed. A send that was never written
+ * (refused while disconnected, or still queued when the queue timed out) did not.
+ */
+export function deliveryUnknown(error: unknown): boolean {
+  const record = error as { name?: unknown; code?: unknown; outcome?: unknown; message?: unknown } | null;
+  if (record === null || typeof record !== "object" || record.name !== "DaemonConnectionError") return false;
+  if (record.outcome === "unknown") return true;
+  return record.code === "DAEMON_REQUEST_TIMEOUT" && typeof record.message === "string" && record.message.startsWith("No response to");
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -97,21 +124,20 @@ export interface BridgedSessionOptions {
   readonly io: SessionIo;
   /** Entries per `timeline.refetch` page in a load. */
   readonly pageLimit?: number;
+  /** A pause between logging a send and writing it (tests only). */
+  readonly sendDelayMs?: number;
 }
 
 export class BridgedSession {
   readonly sessionId: string;
   readonly handle: PaseoAgentHandle;
   readonly mapper: TimelineMapper;
-  /** The `(epoch, seq)` positions already sent (where a gap recovery would start from). */
+  /** The `(epoch, seq)` positions already sent (where a gap recovery starts from). */
   cursor: TimelineCursor = new TimelineCursor();
-  /** Called for a live event that leaves positions unsent before it (no recovery is built yet). */
-  onGap: (epoch: string, seq: number) => void;
-  /** Called on `subscription_restored`, after a reconnect (no recovery is built yet). */
-  onRestored: () => void;
 
   private readonly io: SessionIo;
   private readonly pageLimit: number;
+  private readonly sendDelayMs: number;
   private unsubscribe: (() => void) | undefined;
   /** Live events held while a load or resume reads the daemon; null when they are sent at once. */
   private buffered: PaseoAgentTimelineEvent[] | null = null;
@@ -120,6 +146,12 @@ export class BridgedSession {
   /** A running turn this bridge did not start. */
   private foreignTurnId: string | null = null;
   private readonly endedTurns = new Set<string>();
+  /** Turns whose start the client was told of (live or recovered). */
+  private readonly seenTurns = new Set<string>();
+  /** Turns whose recovered items hold an error (for the inferred state of an end missed in a cut). */
+  private readonly failedTurns = new Set<string>();
+  /** A `subscription_restored` arrived while a recovery ran: run it again. */
+  private recoverAgain = false;
   private readonly permissions = new Map<string, OpenPermission>();
   private readonly resolvedPermissions = new Set<string>();
   private lastUsage: string | null = null;
@@ -131,9 +163,8 @@ export class BridgedSession {
     this.handle = options.handle;
     this.io = options.io;
     this.pageLimit = options.pageLimit ?? 200;
+    this.sendDelayMs = options.sendDelayMs ?? 0;
     this.mapper = new TimelineMapper({ sessionId: options.agentId });
-    this.onGap = (epoch, seq) => this.io.log.log("timeline gap (not recovered in this version)", { sessionId: this.sessionId, epoch, seq, after: this.cursor.position });
-    this.onRestored = () => this.io.log.log("subscription restored (missed events are not recovered in this version)", { sessionId: this.sessionId, cursor: this.cursor.position });
   }
 
   /** Whether a prompt of this bridge is waiting for its turn to end. */
@@ -173,6 +204,8 @@ export class BridgedSession {
       this.buffered.push(event);
       return;
     }
+    // After a reconnect, hold every later event until the recovery has sent what was missed.
+    if (event.event.type === "subscription_restored") this.buffered = [];
     void this.enqueue(() => this.applyLive(event, true));
   }
 
@@ -184,7 +217,12 @@ export class BridgedSession {
     if (classify && event.event.type === "timeline" && seq !== undefined && epoch !== undefined) {
       const kind = this.cursor.classifyLive(epoch, seq);
       if (kind === "duplicate") return;
-      if (kind === "gap") this.onGap(epoch, seq);
+      if (kind === "gap") {
+        // Rows before this one were never sent: fetch them first (events behind this one wait in the queue).
+        this.io.log.log("timeline gap", { sessionId: this.sessionId, epoch, seq, after: this.cursor.position });
+        await this.recover({ hold: false, settle: false });
+        if (this.cursor.has(epoch, seq)) return;
+      }
       if (kind === "epoch_changed") await this.io.notify(TIMELINE_RESET_NOTIFICATION, { sessionId: this.sessionId, reason: "epoch_changed" });
       this.cursor.apply(epoch, seq);
     }
@@ -219,7 +257,8 @@ export class BridgedSession {
           await this.io.notify(TIMELINE_RESET_NOTIFICATION, { sessionId: this.sessionId, reason: output.reason });
           break;
         case "restored":
-          this.onRestored();
+          this.io.log.log("subscription restored", { sessionId: this.sessionId, cursor: this.cursor.position });
+          await this.recover({ hold: true, settle: true });
           break;
         case "subscription_error":
           this.io.log.log("timeline subscription error", { sessionId: this.sessionId, error: output.error });
@@ -231,6 +270,10 @@ export class BridgedSession {
   private async onTurn(params: PaseoTurnParams): Promise<void> {
     const { turnId, state, origin } = params;
     if (state === "started") {
+      if (turnId !== null) {
+        if (this.seenTurns.has(turnId) || this.endedTurns.has(turnId)) return;
+        this.seenTurns.add(turnId);
+      }
       if (origin === "other" && turnId !== null) this.foreignTurnId = turnId;
       if (origin === "self" && this.prompt !== null) {
         this.prompt.turnId ??= turnId;
@@ -239,7 +282,11 @@ export class BridgedSession {
       await this.io.notify(TURN_NOTIFICATION, { ...params });
       return;
     }
-    if (turnId !== null) this.endedTurns.add(turnId);
+    if (turnId !== null) {
+      // Ended already (from the snapshot after a reconnect, then its own event): once only.
+      if (this.endedTurns.has(turnId)) return;
+      this.endedTurns.add(turnId);
+    }
     if (turnId !== null && this.foreignTurnId === turnId) this.foreignTurnId = null;
     await this.sendUsage();
     await this.io.notify(TURN_NOTIFICATION, { ...params });
@@ -280,7 +327,10 @@ export class BridgedSession {
 
   private applySnapshot(agent: PaseoAgent | null | undefined): void {
     const active = agent?.activeTurn;
-    if (active && !this.endedTurns.has(active.turnId) && this.prompt === null) this.foreignTurnId = active.turnId;
+    if (active && !this.endedTurns.has(active.turnId) && this.prompt === null) {
+      this.foreignTurnId = active.turnId;
+      this.seenTurns.add(active.turnId);
+    }
   }
 
   /** Issues each of the snapshot's pending permissions not yet issued (after the response that opens the session). */
@@ -306,6 +356,7 @@ export class BridgedSession {
       await this.subscribe();
       let snapshot: PaseoAgent | null = null;
       let reset = false;
+      const historyTurns = new Set<string>();
       for (let pages = 0; pages < 10_000; pages++) {
         const page: PaseoTimelinePage = await this.handle.timeline.refetch(backfill.request());
         snapshot = (page.agent as PaseoAgent | null | undefined) ?? snapshot;
@@ -316,9 +367,14 @@ export class BridgedSession {
           await this.io.notify(TIMELINE_RESET_NOTIFICATION, { sessionId: this.sessionId, reason: result.reason });
           break;
         }
-        for (const { entry, coverage } of result.entries) await this.emit(this.mapper.entry(entry, page.epoch, coverage === "overlap" ? "recovery" : "history"));
+        for (const { entry, coverage } of result.entries) {
+          if (entry.turnId) historyTurns.add(entry.turnId);
+          await this.emit(this.mapper.entry(entry, page.epoch, coverage === "overlap" ? "recovery" : "history"));
+        }
         if (result.done) break;
       }
+      // The history's turns are over, all but the running one: a recovery must not start them again.
+      for (const turnId of historyTurns) if (turnId !== snapshot?.activeTurn?.turnId) this.endedTurns.add(turnId);
       this.applySnapshot(snapshot);
       await this.sendUsage(snapshot);
       // The events that arrived meanwhile: those the replay did not hold, in order. Events can
@@ -385,17 +441,270 @@ export class BridgedSession {
       reject = fail;
     });
     this.mapper.addOwnMessage(clientMessageId);
-    this.prompt = { clientMessageId, turnId: null, cancelRequested: false, resolve, reject };
+    const prompt: OpenPrompt = { clientMessageId, delivery: "sending", turnId: null, cancelRequested: false, resolve, reject };
+    this.prompt = prompt;
     this.io.log.log("send", { sessionId: this.sessionId, clientMessageId, activeTurnBehavior: ACTIVE_TURN_BEHAVIOR });
     try {
+      if (this.sendDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.sendDelayMs));
       await this.handle.send(text, { messageId: clientMessageId, activeTurnBehavior: ACTIVE_TURN_BEHAVIOR });
+      prompt.delivery = "acknowledged";
     } catch (error) {
+      if (deliveryUnknown(error) && this.prompt === prompt) {
+        // Written, but the acknowledgement was lost: never send it again. The next recovery looks
+        // for its client message ID in the timeline (after the reconnect, or now if still connected).
+        prompt.delivery = "unconfirmed";
+        this.io.log.log("send unconfirmed", { sessionId: this.sessionId, clientMessageId, error: message(error) });
+        if (this.connected()) void this.enqueue(() => this.recover({ hold: false, settle: true }));
+        return answered;
+      }
       this.mapper.abandonOwnMessage(clientMessageId);
-      if (this.prompt?.clientMessageId === clientMessageId) this.prompt = null;
+      if (this.prompt === prompt) this.prompt = null;
+      // The answer may already have come (the turn ended before the send's own failure arrived).
+      if (prompt.delivery === "sending" && prompt.turnId !== null) return answered;
       throw new RequestError(-32603, `the prompt could not be sent to Paseo: ${message(error)}`, { sessionId: this.sessionId });
     }
     return answered;
   }
+
+  private connected(): boolean {
+    try {
+      this.io.connection();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Gap recovery: fetch the timeline after the cursor and send each missed row once. With `hold`
+   * (after a reconnect) every live event since `subscription_restored` is held meanwhile and sent
+   * afterwards, those already covered left out. With `settle` the snapshot is read again for what
+   * the timeline cannot say: turns that ended, the open prompt's delivery, open requests.
+   */
+  private async recover(options: { readonly hold: boolean; readonly settle: boolean }): Promise<void> {
+    if (options.hold) this.buffered ??= [];
+    for (;;) {
+      this.recoverAgain = false;
+      await this.recoverOnce(options);
+      if (!this.recoverAgain || this.closed) break;
+      this.io.log.log("restored again during the recovery; fetching again", { sessionId: this.sessionId });
+    }
+    if (options.hold) this.buffered = null;
+  }
+
+  /** The held events, taken out of the buffer; a second `subscription_restored` among them asks for another round. */
+  private takeHeld(): PaseoAgentTimelineEvent[] {
+    const events = this.buffered?.splice(0) ?? [];
+    return events.filter((event) => {
+      if (event.event.type !== "subscription_restored") return true;
+      this.recoverAgain = true;
+      return false;
+    });
+  }
+
+  private async recoverOnce(options: { readonly hold: boolean; readonly settle: boolean }): Promise<void> {
+    const started = Date.now();
+    const from = this.cursor.position;
+    const backfill = new TimelineBackfill(this.cursor, this.pageLimit);
+    let snapshot: PaseoAgent | null = null;
+    let reset: ResetReason | null = null;
+    let resetPage: PaseoTimelinePage | null = null;
+    /** The held events moved into the backfill, kept for a reset (whose drain gives nothing). */
+    const held: PaseoAgentTimelineEvent[] = [];
+    let sent = 0;
+    try {
+      for (let pages = 0; pages < 10_000; pages++) {
+        const page: PaseoTimelinePage = await timeout(this.handle.timeline.refetch(backfill.request()), REFETCH_TIMEOUT_MS, "the timeline fetch");
+        if (options.hold) {
+          for (const event of this.takeHeld()) {
+            held.push(event);
+            backfill.buffer(event);
+          }
+        }
+        snapshot = (page.agent as PaseoAgent | null | undefined) ?? snapshot;
+        const result = backfill.accept(page);
+        if (result.kind === "error") throw new Error(result.error);
+        if (result.kind === "reset") {
+          reset = result.reason;
+          resetPage = page;
+          break;
+        }
+        for (const { entry } of result.entries) {
+          await this.recoveredEntry(entry, page.epoch);
+          sent++;
+        }
+        if (result.done) break;
+      }
+    } catch (error) {
+      if (!this.connected()) {
+        // Lost again: the next `subscription_restored` starts over from the same cursor.
+        this.io.log.log("recovery interrupted: the connection was lost again", { sessionId: this.sessionId, error: message(error) });
+        if (options.hold) this.buffered?.splice(0);
+        return;
+      }
+      this.io.log.log("recovery failed", { sessionId: this.sessionId, error: message(error) });
+      reset = "unreadable";
+    }
+    if (reset !== null) {
+      await this.resetTimeline(reset, resetPage, options.hold ? held : null);
+      return;
+    }
+    if (options.hold) {
+      for (const event of backfill.drain()) await this.applyLive(event, false);
+    }
+    this.io.log.log("recovered", { sessionId: this.sessionId, from, to: this.cursor.position, entries: sent, ms: Date.now() - started });
+    if (!options.settle) return;
+    const fresh = await this.readSnapshot();
+    snapshot = fresh ?? snapshot;
+    if (options.hold) {
+      // Events that came while the snapshot was read: the snapshot is at least as new as they are.
+      for (;;) {
+        const events = this.takeHeld();
+        if (events.length === 0) break;
+        for (const event of events) backfill.buffer(event);
+        for (const event of backfill.drain()) await this.applyLive(event, false);
+      }
+    }
+    if (fresh !== null) await this.settle(fresh);
+  }
+
+  private async readSnapshot(): Promise<PaseoAgent | null> {
+    try {
+      return (await timeout(this.handle.refresh(), SNAPSHOT_TIMEOUT_MS, "the snapshot"))?.agent ?? null;
+    } catch (error) {
+      this.io.log.log("snapshot not read after the recovery", { sessionId: this.sessionId, error: message(error) });
+      return null;
+    }
+  }
+
+  /** Turns the client was told had started and not yet that they ended. */
+  private openTurns(): string[] {
+    return [...this.seenTurns].filter((turnId) => !this.endedTurns.has(turnId));
+  }
+
+  /**
+   * One recovered entry. Its turn first: a turn not seen before started during the cut, so every
+   * turn still open here is over (an agent runs one turn at a time) and the new one starts; then
+   * its rows.
+   */
+  private async recoveredEntry(entry: PaseoTimelineEntry, epoch: string): Promise<void> {
+    const turnId = entry.turnId ?? null;
+    const item = entry.item as { type: string; clientMessageId?: string; text?: string };
+    const prompt = this.prompt;
+    const own = item.type === "user_message" && prompt !== null && item.clientMessageId === prompt.clientMessageId;
+    if (turnId !== null && !this.seenTurns.has(turnId) && !this.endedTurns.has(turnId)) {
+      for (const open of this.openTurns()) await this.endMissedTurn(open);
+      await this.startMissedTurn(turnId, own);
+    }
+    if (own && turnId !== null && prompt.turnId === null) {
+      prompt.turnId = turnId;
+      this.mapper.abandonOwnMessage(prompt.clientMessageId);
+    }
+    if (turnId !== null && (item.type === "error" || (item.type === "assistant_message" && item.text?.startsWith("[System Error]")))) this.failedTurns.add(turnId);
+    await this.emit(this.mapper.entry(entry, epoch, "recovery"));
+  }
+
+  /** Tells the client of a turn whose start was missed (`own`: it carries this bridge's open prompt). */
+  private async startMissedTurn(turnId: string, own: boolean): Promise<void> {
+    const prompt = this.prompt;
+    if (own && prompt !== null && prompt.turnId === null) {
+      prompt.turnId = turnId;
+      this.mapper.abandonOwnMessage(prompt.clientMessageId);
+    }
+    const origin = own || (prompt !== null && prompt.turnId === turnId) ? "self" : "other";
+    this.mapper.noteTurn(turnId, origin);
+    this.io.log.log("turn started during the cut", { sessionId: this.sessionId, turnId, origin });
+    await this.onTurn({ sessionId: this.sessionId, turnId, state: "started", origin, recovered: true });
+  }
+
+  /** Ends a turn whose end was missed (once: a turn already ended is left alone). */
+  private async endMissedTurn(turnId: string): Promise<void> {
+    if (this.endedTurns.has(turnId)) return;
+    const own = this.prompt?.turnId === turnId;
+    const origin = own ? "self" : (this.mapper.turnOrigin(turnId) ?? "other");
+    const state = this.failedTurns.has(turnId) ? "failed" : own && this.prompt?.cancelRequested ? "cancelled" : "completed";
+    this.io.log.log("turn ended during the cut", { sessionId: this.sessionId, turnId, state });
+    await this.onTurn({
+      sessionId: this.sessionId,
+      turnId,
+      state,
+      origin,
+      recovered: true,
+      ...(state === "failed" ? { error: { message: "the turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
+    });
+  }
+
+  /** What the snapshot says after a recovery: missed turn ends, the open prompt's delivery, open requests, usage. */
+  private async settle(agent: PaseoAgent): Promise<void> {
+    const active = agent.activeTurn?.turnId ?? null;
+    const prompt = this.prompt;
+    if (prompt !== null && prompt.delivery === "unconfirmed" && prompt.turnId === null) {
+      // Not in the timeline after the cursor (nor seen live before the cut): the daemon never took it.
+      this.prompt = null;
+      this.mapper.abandonOwnMessage(prompt.clientMessageId);
+      this.io.log.log("prompt delivery unconfirmed", { sessionId: this.sessionId, clientMessageId: prompt.clientMessageId });
+      prompt.reject(
+        bridgeError("delivery_unconfirmed", DELIVERY_UNCONFIRMED_MESSAGE, { sessionId: this.sessionId }),
+      );
+    }
+    const open = new Set(this.openTurns());
+    if (this.prompt?.turnId) open.add(this.prompt.turnId);
+    if (this.foreignTurnId !== null) open.add(this.foreignTurnId);
+    for (const turnId of open) if (turnId !== active) await this.endMissedTurn(turnId);
+    if (active !== null && !this.seenTurns.has(active) && !this.endedTurns.has(active)) {
+      // Running, with nothing on its timeline yet.
+      for (const turnId of this.openTurns()) if (turnId !== active) await this.endMissedTurn(turnId);
+      await this.startMissedTurn(active, false);
+    }
+
+    const pending = agent.pendingPermissions ?? [];
+    const pendingIds = new Set(pending.map((request) => request.id));
+    for (const [requestId, entry] of this.permissions) {
+      if (pendingIds.has(requestId)) continue;
+      // Answered elsewhere during the cut (Paseo's resolution event was missed, so its outcome is unknown): withdraw it.
+      this.permissions.delete(requestId);
+      this.resolvedPermissions.add(requestId);
+      if (entry.clientAnswer === undefined) {
+        entry.withdrawn = true;
+        this.io.log.log("permission resolved during the cut; withdrawn", { sessionId: this.sessionId, permissionId: requestId });
+        entry.controller.abort();
+      }
+    }
+    for (const request of pending) this.issuePermission(request);
+    await this.sendUsage(agent);
+  }
+
+  /**
+   * `_paseo/timeline_reset` after a recovery that cannot be exact. Live events go on from where the
+   * daemon's timeline stood when it said so (the page that reported the reset, else its tail now),
+   * so a client that does not reload still sees what follows. `held` (after a reconnect) are the
+   * events held so far; those that arrive meanwhile are sent too.
+   */
+  private async resetTimeline(reason: ResetReason, page: PaseoTimelinePage | null, held: PaseoAgentTimelineEvent[] | null): Promise<void> {
+    this.io.log.log("timeline reset", { sessionId: this.sessionId, reason, from: this.cursor.position });
+    await this.io.notify(TIMELINE_RESET_NOTIFICATION, { sessionId: this.sessionId, reason });
+    this.mapper.resetHistory();
+    let at = page;
+    if (at === null) {
+      try {
+        at = await timeout(this.handle.timeline.refetch({ direction: "tail", limit: 1 }), REFETCH_TIMEOUT_MS, "the timeline tail");
+      } catch (error) {
+        this.io.log.log("timeline tail not read after the reset", { sessionId: this.sessionId, error: message(error) });
+      }
+    }
+    if (at !== null) this.cursor = new TimelineCursor({ epoch: at.epoch, seq: at.window?.maxSeq ?? at.endCursor?.seq ?? 0 });
+    for (const event of held ?? []) await this.applyLive(event, true);
+    const agent = (await this.readSnapshot()) ?? ((at?.agent as PaseoAgent | null | undefined) ?? null);
+    if (held !== null) {
+      for (;;) {
+        const events = this.takeHeld();
+        if (events.length === 0) break;
+        for (const event of events) await this.applyLive(event, true);
+      }
+    }
+    if (agent) await this.settle(agent);
+  }
+
 
   private async cancelInPaseo(): Promise<void> {
     try {
