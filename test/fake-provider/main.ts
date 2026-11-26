@@ -17,6 +17,9 @@
 //   held        one chunk, then waits for `session/cancel`
 //   slow        a chunk a second for 20 s (`--slow-seconds`), ends early on `session/cancel`
 //   fail        the prompt fails with a JSON-RPC error (`fake provider failure`)
+//   usage       a thought and an answer, each in two chunks of one message, then a
+//               `usage_update` (used 1234 of 200000, cost 0.05 USD), and the prompt response
+//               carries token usage
 //   otherwise   one answer: `Fake reply to: <prompt>`
 //
 // It never sends `terminal` content, whatever the client advertises.
@@ -138,9 +141,9 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     });
   });
 
-export function chooseWord(text: string): "tools" | "permission" | "held" | "slow" | "fail" | "reply" {
+export function chooseWord(text: string): "tools" | "permission" | "held" | "slow" | "fail" | "usage" | "reply" {
   const lower = text.toLowerCase();
-  for (const word of ["tools", "permission", "held", "slow", "fail"] as const) {
+  for (const word of ["tools", "permission", "held", "slow", "fail", "usage"] as const) {
     if (new RegExp(`\\b${word}\\b`).test(lower)) return word;
   }
   return "reply";
@@ -325,6 +328,13 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
             break;
           case "fail":
             throw new RequestError(-32603, "fake provider failure", { detail: "the fail word" });
+          case "usage":
+            await send(session, { sessionUpdate: "agent_thought_chunk", messageId: `t${turn}-thought`, content: { type: "text", text: "Counting " } });
+            await send(session, { sessionUpdate: "agent_thought_chunk", messageId: `t${turn}-thought`, content: { type: "text", text: "the tokens." } });
+            await send(session, text(`t${turn}-answer`, "Usage: "));
+            await send(session, text(`t${turn}-answer`, "reported."));
+            await send(session, { sessionUpdate: "usage_update", used: 1234, size: 200000, cost: { amount: 0.05, currency: "USD" } });
+            return { stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 200, cachedReadTokens: 34, totalTokens: 1234 } };
           case "reply":
             await send(session, text(`t${turn}-answer`, `Fake reply to: ${promptText}`));
             break;

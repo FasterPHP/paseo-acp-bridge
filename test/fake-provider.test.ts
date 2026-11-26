@@ -38,6 +38,7 @@ describe("fake provider", () => {
     expect(chooseWord("held")).toBe("held");
     expect(chooseWord("slow please")).toBe("slow");
     expect(chooseWord("fail")).toBe("fail");
+    expect(chooseWord("usage")).toBe("usage");
   });
 
   test("initialize reports its agentInfo and logs what the client advertised", async () => {
@@ -121,6 +122,14 @@ describe("fake provider", () => {
     await client.connection.cancel({ sessionId: id });
     expect((await turn).stopReason).toBe("cancelled");
     expect(client.agentText(id)).not.toContain("chunk 5");
+  });
+
+  test("usage: chunked thought and answer, a usage_update and token usage on the response", async () => {
+    const { client } = fake();
+    const id = await session(client);
+    const response = await prompt(client, id, "usage");
+    expect(response).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 200, cachedReadTokens: 34, totalTokens: 1234 } });
+    expect(client.agentText(id)).toBe("Usage: reported.");
   });
 
   test("fail fails the prompt with a JSON-RPC error", async () => {
