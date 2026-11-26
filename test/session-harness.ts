@@ -78,3 +78,60 @@ export function turnEnds(mobile: MobileClient, agentId: string, count: number, t
 export function since(client: AcpTestClient, from: number): Received[] {
   return client.received.slice(from);
 }
+
+/** One item of a conversation as a client would show it: a message's whole text, a tool call's last state, a plan. */
+export interface ConversationItem {
+  readonly key: string;
+  readonly kind: string;
+  text?: string;
+  state?: Record<string, unknown>;
+}
+
+/**
+ * The conversation the updates describe, whatever their chunking: each message's text joined by
+ * message ID, each tool call merged into its last state, each plan as sent; usage left out. Two
+ * clients that show the same conversation give equal lists, so a gap shows as an item or text
+ * missing and a duplicate as text repeated.
+ */
+export function conversation(updates: readonly SessionNotification[]): ConversationItem[] {
+  const items: ConversationItem[] = [];
+  const byKey = new Map<string, ConversationItem>();
+  let plans = 0;
+  for (const { update } of updates) {
+    switch (update.sessionUpdate) {
+      case "user_message_chunk":
+      case "agent_message_chunk":
+      case "agent_thought_chunk": {
+        const key = `${update.sessionUpdate}:${update.messageId ?? ""}`;
+        const text = update.content.type === "text" ? update.content.text : `[${update.content.type}]`;
+        const known = byKey.get(key);
+        if (known) known.text += text;
+        else {
+          const item: ConversationItem = { key, kind: update.sessionUpdate, text };
+          byKey.set(key, item);
+          items.push(item);
+        }
+        break;
+      }
+      case "tool_call":
+      case "tool_call_update": {
+        const key = `tool:${update.toolCallId}`;
+        const { sessionUpdate: _kind, ...rest } = update as Record<string, unknown>;
+        const known = byKey.get(key);
+        if (known) known.state = { ...known.state, ...rest };
+        else {
+          const item: ConversationItem = { key, kind: "tool_call", state: rest };
+          byKey.set(key, item);
+          items.push(item);
+        }
+        break;
+      }
+      case "plan":
+        items.push({ key: `plan:${plans++}`, kind: "plan", state: { entries: update.entries } });
+        break;
+      default:
+        break;
+    }
+  }
+  return items;
+}
