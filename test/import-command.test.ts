@@ -1,0 +1,174 @@
+// The `import` command and the import itself without a daemon: usage, confirmation, the refusal of
+// an open session and the outcomes, with the daemon's connection replaced by a fake that records
+// what is sent to Paseo.
+import { describe, expect, test } from "bun:test";
+import { join, resolve } from "node:path";
+import { checkOpenSession, importQuestion, importSession, runImportCommand, withRows, type ImportCommandIo, type OpenCheck } from "../src/import/index.ts";
+import type { PaseoConnection } from "../src/paseo-adapter.ts";
+import { tempDir } from "./bridge-process.ts";
+
+const root = resolve(import.meta.dir, "..");
+const HOST = "127.0.0.1:16790";
+
+function fakeConnection(importer: (input: { provider: string; sessionId: string; cwd: string }) => Promise<{ id: string }>) {
+  const imports: { provider: string; sessionId: string; cwd: string }[] = [];
+  const calls: string[] = [];
+  const api = new Proxy({}, { get: (_target, name) => { calls.push(String(name)); throw new Error(`providers or other API used: ${String(name)}`); } });
+  const connection = {
+    api,
+    serverId: () => "srv",
+    serverVersion: () => "0.18.1",
+    connectionState: () => ({ status: "connected" }),
+    subscribeConnectionStatus: () => () => undefined,
+    importAgent: async (input: { provider: string; sessionId: string; cwd: string }) => {
+      imports.push(input);
+      return importer(input);
+    },
+    close: async () => undefined,
+  } as unknown as PaseoConnection;
+  return { connection, imports, calls };
+}
+
+function terminal(answer: string | null) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const questions: string[] = [];
+  const io: ImportCommandIo = {
+    stdout: (t) => void out.push(t),
+    stderr: (t) => void err.push(t),
+    isTerminal: answer !== null,
+    ask: async (question) => {
+      questions.push(question);
+      return answer ?? "";
+    },
+    cwd: "/tmp/here",
+  };
+  return { io, out, err, questions };
+}
+
+const env = () => ({ HOME: tempDir("home"), PASEO_HOME: undefined, PASEO_HOST: HOST });
+
+async function run(argv: string[], io: ImportCommandIo, fake = fakeConnection(async () => ({ id: "new-id" }))) {
+  const code = await runImportCommand(argv, io, env(), { connect: async () => fake.connection });
+  return { code, fake };
+}
+
+describe("Import command", () => {
+  test("Usage error: without --provider the usage goes to stderr, nothing is imported, exit 2", async () => {
+    const t = terminal(null);
+    const { code, fake } = await run(["s1"], t.io);
+    expect(code).toBe(2);
+    expect(t.err.join("")).toContain("--provider is required");
+    expect(t.err.join("")).toContain("usage: paseo-acp-bridge import");
+    expect(fake.imports).toEqual([]);
+    for (const bad of [[], ["--provider", "fake"], ["a", "b", "--provider", "fake"], ["a", "--provider", "fake", "--nope"]]) {
+      expect((await run(bad, terminal(null).io)).code).toBe(2);
+    }
+  });
+
+  test("the command with no arguments at all, through the real entry point, exits 2", () => {
+    const result = Bun.spawnSync([process.execPath, join(root, "src/main.ts"), "import"], { env: { PATH: process.env.PATH ?? "", HOME: tempDir("home") } });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("usage: paseo-acp-bridge import");
+  });
+});
+
+describe("Confirmation before an import", () => {
+  test("Confirmed on a terminal: y imports, prints the new ID, exit 0, --cwd defaults to the current directory", async () => {
+    const t = terminal("y");
+    const { code, fake } = await run(["s1", "--provider", "fake"], t.io);
+    expect(code).toBe(0);
+    expect(t.out.join("")).toBe("new-id\n");
+    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/here" }]);
+    expect(t.questions).toHaveLength(1);
+    expect(t.questions[0]).toContain("Import session s1 into Paseo as fake? Paseo will reopen it; nothing else should be using it. [y/N]");
+    // The provider has no row, so the question carries the reason.
+    expect(t.questions[0]).toContain("cannot tell");
+    expect(fake.calls).toEqual([]);
+  });
+
+  test("a not_open check asks without a note, and an unknown one names the reason", async () => {
+    const notOpen: OpenCheck = { state: "not_open" };
+    expect(importQuestion("s1", "claude", notOpen as never)).toBe("Import session s1 into Paseo as claude? Paseo will reopen it; nothing else should be using it. [y/N] ");
+    expect(importQuestion("s1", "claude", { state: "unknown", reason: "why" })).toStartWith("Note: why\n");
+  });
+
+  test("No terminal: nothing is imported, the message says to confirm with --yes, exit 1", async () => {
+    const t = terminal(null);
+    const { code, fake } = await run(["s1", "--provider", "fake", "--cwd", "/tmp/w"], t.io);
+    expect(code).toBe(1);
+    expect(t.err.join("")).toContain("--yes");
+    expect(fake.imports).toEqual([]);
+  });
+
+  test("Declined: anything but y or yes imports nothing and exits 1", async () => {
+    for (const answer of ["n", "", "maybe", "yep"]) {
+      const t = terminal(answer);
+      const { code, fake } = await run(["s1", "--provider", "fake"], t.io);
+      expect(code).toBe(1);
+      expect(fake.imports).toEqual([]);
+    }
+    expect((await run(["s1", "--provider", "fake"], terminal("YES").io)).code).toBe(0);
+  });
+
+  test("--yes skips the question, also without a terminal, and --json prints the ID and the check", async () => {
+    const t = terminal(null);
+    const { code, fake } = await run(["s1", "--provider", "fake", "--yes", "--json", "--cwd", "/tmp/w"], t.io);
+    expect(code).toBe(0);
+    expect(t.questions).toEqual([]);
+    expect(JSON.parse(t.out.join(""))).toEqual({ sessionId: "new-id", check: { state: "unknown", reason: expect.stringContaining("cannot tell") } });
+    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/w" }]);
+  });
+});
+
+describe("Open sessions refused", () => {
+  test("Open session refused: session_open naming 4242 and /tmp/w, exit 1, nothing sent to Paseo", async () => {
+    await withRows({ fake: () => ({ state: "open", program: "Claude Code", pid: 4242, cwd: "/tmp/w" }) }, async () => {
+      const t = terminal("y");
+      const { code, fake } = await run(["s1", "--provider", "fake", "--yes"], t.io);
+      expect(code).toBe(1);
+      expect(t.err.join("")).toContain("session s1 is open in Claude Code (pid 4242, cwd /tmp/w); stop it there first");
+      expect(fake.imports).toEqual([]);
+      expect(t.questions).toEqual([]);
+    });
+  });
+});
+
+describe("Import outcomes", () => {
+  test("Repeat import: Paseo's already-imported refusal becomes already_imported, exit 1", async () => {
+    const fake = fakeConnection(async () => {
+      throw new Error("Failed to import agent: Provider session is already imported: s1");
+    });
+    const t = terminal(null);
+    const { code } = await run(["s1", "--provider", "fake", "--yes"], t.io, fake);
+    expect(code).toBe(1);
+    expect(t.err.join("")).toContain("already imported");
+  });
+
+  test("any other refusal is import_failed with Paseo's reason", async () => {
+    const fake = fakeConnection(async () => {
+      throw new Error("Failed to import agent: no such session");
+    });
+    const t = terminal(null);
+    await run(["s1", "--provider", "fake", "--yes"], t.io, fake);
+    expect(t.err.join("")).toContain("Paseo could not import session s1 as fake: no such session");
+  });
+
+  test("the kinds and slim data: already_imported, import_failed and session_open", async () => {
+    const refuse = (message: string) => fakeConnection(async () => { throw new Error(message); }).connection;
+    const request = { provider: "fake", sessionId: "s1", cwd: "/tmp/w" };
+    const again = await importSession(refuse("Failed to import agent: Provider session is already imported: s1"), request, { target: HOST }).catch((e) => e);
+    expect(again.data).toEqual({ paseo: { error: "already_imported", target: HOST } });
+    const failed = await importSession(refuse("Failed to import agent: boom"), request, { target: HOST }).catch((e) => e);
+    expect(failed.data).toEqual({ paseo: { error: "import_failed", target: HOST } });
+    await withRows({ fake: () => ({ state: "open", program: "p", pid: 1, cwd: "/c" }) }, async () => {
+      const open = await importSession(refuse("x"), request, { target: HOST }).catch((e) => e);
+      expect(open.data).toEqual({ paseo: { error: "session_open", target: HOST } });
+      expect(open.code).toBe(-32603);
+    });
+  });
+
+  test("a provider without a row is unknown with a reason", async () => {
+    expect((await checkOpenSession("fake", "s1", { env: {} })).state).toBe("unknown");
+  });
+});

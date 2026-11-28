@@ -14,16 +14,19 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import { Daemon, type ConnectionNotice } from "./daemon.ts";
+import { importSession } from "./import/import.ts";
 import { DebugLog } from "./log.ts";
+import { describeTarget } from "./target.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "import"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
 /** The extension methods the bridge serves. */
+export const IMPORT_METHOD = "_paseo/import";
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
 export const PROVIDERS_LIST_METHOD = "_paseo/providers/list";
 
@@ -130,8 +133,16 @@ export function startBridge(options: BridgeOptions): Bridge {
     cancel: (params) => handler.cancel(params, context),
     setSessionConfigOption: (params) => needsDaemon("session/set_config_option", () => (handler.setConfigOption ? handler.setConfigOption(params, context) : Promise.reject(RequestError.methodNotFound("session/set_config_option")))),
     setSessionMode: (params) => needsDaemon("session/set_mode", () => (handler.setMode ? handler.setMode(params, context) : Promise.reject(RequestError.methodNotFound("session/set_mode")))),
-    extMethod: async (method, _params) => {
+    extMethod: async (method, params) => {
       if (method === PROVIDERS_LIST_METHOD && handler.listProviders) return needsDaemon(method, () => handler.listProviders!(context));
+      if (method === IMPORT_METHOD) {
+        const { provider, sessionId, cwd } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown };
+        if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
+          throw RequestError.invalidParams(undefined, "_paseo/import needs provider, sessionId and cwd, all strings");
+        }
+        // Confirming the import is the caller's duty: the method never asks.
+        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target) })) }));
+      }
       throw RequestError.methodNotFound(method);
     },
     extNotification: async (method) => {

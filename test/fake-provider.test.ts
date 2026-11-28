@@ -97,6 +97,18 @@ describe("fake provider", () => {
     expect(logEvents(log).find((entry) => entry.event === "permission/response")?.data).toEqual({ outcome: { outcome: "selected", optionId: "yes-always" } });
   });
 
+  test("permission with --permission-options basic: only allow (allow_once) and deny (reject_once)", async () => {
+    const { client } = fake(["--permission-options", "basic"]);
+    client.permission = { kind: "option", optionId: "allow" };
+    const id = await session(client);
+    expect((await prompt(client, id, "permission please")).stopReason).toBe("end_turn");
+    expect(client.pending[0]!.request.options.map((o) => [o.optionId, o.name, o.kind])).toEqual([
+      ["allow", "Allow", "allow_once"],
+      ["deny", "Deny", "reject_once"],
+    ]);
+    expect(client.agentText(id)).toBe("Permission answer: allow");
+  });
+
   test("permission answered cancelled", async () => {
     const { client } = fake();
     client.permission = { kind: "cancelled" };

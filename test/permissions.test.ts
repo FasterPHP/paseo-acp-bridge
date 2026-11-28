@@ -93,6 +93,59 @@ describe("Paseo permission requests as ACP requests", () => {
   });
 });
 
+describe("Persistent allow actions offered", () => {
+  const allowDeny: AgentPermissionRequest = {
+    id: "p3",
+    provider: "claude",
+    name: "Bash",
+    kind: "tool",
+    actions: [
+      { id: "allow", label: "Allow", behavior: "allow", variant: "primary" },
+      { id: "deny", label: "Deny", behavior: "deny", variant: "danger" },
+    ],
+    suggestions: [{ type: "addRules", rules: [{ toolName: "Bash" }] }],
+  };
+
+  test("Only allow and deny: exactly two options, allow_once and reject_once, even with suggestions beside them", () => {
+    expect(permissionOptions(allowDeny)).toEqual([
+      { optionId: "allow", name: "Allow", kind: "allow_once" },
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ]);
+  });
+
+  test("Persistent action present: the ACP provider's allow_always option is the second of three, with its own label and ID", () => {
+    const request = requested(fixture("three-turns"));
+    const options = permissionOptions(request);
+    expect(options.map((o) => [o.optionId, o.name, o.kind])).toEqual([
+      ["yes", "Yes", "allow_once"],
+      ["yes-always", "Yes, always", "allow_always"],
+      ["no", "No", "reject_once"],
+    ]);
+    expect(toPaseoResponse(request, { outcome: "selected", optionId: "yes-always" })).toEqual({ behavior: "allow", selectedActionId: "yes-always" });
+  });
+
+  test("OpenCode's own allow_always action is offered as allow_always; the same ID from another provider is not", () => {
+    const actions = [
+      { id: "allow_always", label: "Allow always", behavior: "allow" as const, variant: "secondary" as const },
+      { id: "allow_once", label: "Allow once", behavior: "allow" as const, variant: "primary" as const },
+      { id: "deny", label: "Deny", behavior: "deny" as const, variant: "danger" as const },
+    ];
+    const opencode: AgentPermissionRequest = { id: "p4", provider: "opencode", name: "bash", kind: "tool", actions };
+    expect(permissionOptions(opencode).map((o) => o.kind)).toEqual(["allow_always", "allow_once", "reject_once"]);
+    expect(permissionOptions({ ...opencode, provider: "other" }).map((o) => o.kind)).toEqual(["allow_once", "allow_once", "reject_once"]);
+  });
+
+  test("nothing is invented: a deny action is never persistent, and no rule marks a plain allow", () => {
+    const request: AgentPermissionRequest = {
+      ...allowDeny,
+      provider: "opencode",
+      actions: [{ id: "allow_always", label: "No more", behavior: "deny" }],
+    };
+    expect(permissionOptions(request).map((o) => o.kind)).toEqual(["reject_once"]);
+    expect(permissionOptions(allowDeny).some((o) => o.kind === "allow_always")).toBe(false);
+  });
+});
+
 describe("Answers name the exact action", () => {
   test("chooser: the second allow action chosen is sent as its own ID, with its behaviour", () => {
     const request = requested(fixture("three-turns"));

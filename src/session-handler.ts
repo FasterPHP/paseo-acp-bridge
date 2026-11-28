@@ -453,8 +453,11 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const { configOptions, modes } = optionsOf(context, catalog, config.values);
     config.lastSent = JSON.stringify(configOptions);
     config.lastMode = modes?.currentModeId ?? null;
+    const meta = await metaOf(connection, context, agent);
+    // The open permission requests reach the client after this answer.
+    session.releasePending();
     laterCommands(context, sessionId);
-    return { configOptions, ...(modes ? { modes } : {}), _meta: await metaOf(connection, context, agent) };
+    return { configOptions, ...(modes ? { modes } : {}), _meta: meta };
   }
 
   /** The first prompt of a pending session: create the agent with it. */

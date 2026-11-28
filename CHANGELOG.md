@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The `import` subcommand and `_paseo/import` (extension `import`): an open-session check, then Paseo imports the session; errors `session_open`, `already_imported` and `import_failed`.
+
 - Error data is only `{ paseo: { error, target? } }`; every detail is in the message. `session/cancel` cancels any running turn. While the SDK reconnects, a call detects the daemon again and says it is not running when nothing accepts.
 
 - First skeleton: the repository, its test infrastructure (a scratch Paseo daemon helper, a fake ACP provider, an ACP test client, a second Paseo client script and a cuttable TCP proxy) and the Paseo adapter.

@@ -14,6 +14,8 @@
 //   permission  a pending `edit` call and a permission request with three options, two of them
 //               allow options (a chooser): `yes` (allow_once), `yes-always` (allow_always) and
 //               `no` (reject_once); the answer is reported in the closing message
+//               (with `--permission-options basic`: two options, `allow` (allow_once) and
+//               `deny` (reject_once))
 //   held        one chunk, then waits for `session/cancel`
 //   slow        a chunk a second for 20 s (`--slow-seconds`), ends early on `session/cancel`
 //   fail        the prompt fails with a JSON-RPC error (`fake provider failure`)
@@ -90,10 +92,12 @@ interface Options {
   staticCommands: boolean;
   close: boolean;
   logMethods: boolean;
+  /** The options of a `permission` turn: the three-option chooser, or only allow and deny. */
+  permissionOptions: "chooser" | "basic";
 }
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { slowSeconds: 20, commands: false, staticCommands: false, close: false, logMethods: false, modelPrefix: "fake" };
+  const options: Options = { slowSeconds: 20, commands: false, staticCommands: false, close: false, logMethods: false, modelPrefix: "fake", permissionOptions: "chooser" };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (): string => {
@@ -112,6 +116,11 @@ function parseOptions(argv: string[]): Options {
     else if (arg === "--static-commands") options.staticCommands = true;
     else if (arg === "--close") options.close = true;
     else if (arg === "--log-methods") options.logMethods = true;
+    else if (arg === "--permission-options") {
+      const shape = value();
+      if (shape !== "chooser" && shape !== "basic") throw new Error(`fake-provider: --permission-options is chooser or basic, not ${shape}`);
+      options.permissionOptions = shape;
+    }
     else throw new Error(`fake-provider: unknown option ${arg}`);
   }
   return options;
@@ -429,16 +438,22 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
     const response = await conn.requestPermission({
       sessionId: session.sessionId,
       toolCall: { toolCallId, title: "Write notes.txt", kind: "edit", status: "pending" },
-      options: [
-        { optionId: "yes", name: "Yes", kind: "allow_once" },
-        { optionId: "yes-always", name: "Yes, always", kind: "allow_always" },
-        { optionId: "no", name: "No", kind: "reject_once" },
-      ],
+      options:
+        options.permissionOptions === "basic"
+          ? [
+              { optionId: "allow", name: "Allow", kind: "allow_once" },
+              { optionId: "deny", name: "Deny", kind: "reject_once" },
+            ]
+          : [
+              { optionId: "yes", name: "Yes", kind: "allow_once" },
+              { optionId: "yes-always", name: "Yes, always", kind: "allow_always" },
+              { optionId: "no", name: "No", kind: "reject_once" },
+            ],
     });
     log.record("permission/response", response);
     if (signal.aborted) return;
     const outcome = response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled";
-    const allowed = outcome === "yes" || outcome === "yes-always";
+    const allowed = outcome === "yes" || outcome === "yes-always" || outcome === "allow";
     await send(session, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed" });
     await send(session, text(`t${turn}-answer`, `Permission answer: ${outcome}`));
   }

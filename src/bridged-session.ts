@@ -392,6 +392,19 @@ export class BridgedSession {
     await this.io.notify(TURN_NOTIFICATION, { sessionId: this.sessionId, turnId: active.turnId, state: "started", origin: "other", recovered: true });
   }
 
+  /** The snapshot a load or resume read, whose open requests are issued once the response has been given (`releasePending`). */
+  private pendingToIssue: PaseoAgent | null | undefined;
+
+  /**
+   * Issues the open requests the last load or resume found. The handler calls it just before it
+   * returns the response, so the requests reach the client after the answer, never before it.
+   */
+  releasePending(): void {
+    const snapshot = this.pendingToIssue;
+    this.pendingToIssue = undefined;
+    this.issuePending(snapshot);
+  }
+
   /** Issues each of the snapshot's pending permissions not yet issued (after the response that opens the session). */
   private issuePending(agent: PaseoAgent | null | undefined): void {
     const pending = agent?.pendingPermissions ?? [];
@@ -445,7 +458,7 @@ export class BridgedSession {
         for (const event of backfill.drain()) await this.applyLive(event, false);
       }
       this.buffered = null;
-      if (!reset) this.issuePending(snapshot);
+      if (!reset) this.pendingToIssue = snapshot;
       return snapshot;
     });
   }
@@ -469,7 +482,7 @@ export class BridgedSession {
         for (const event of events) await this.applyLive(event, true);
       }
       this.buffered = null;
-      this.issuePending(snapshot);
+      this.pendingToIssue = snapshot;
       return snapshot;
     });
   }

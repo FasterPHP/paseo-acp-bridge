@@ -49,21 +49,56 @@ function keptOptionKinds(request: Pick<AgentPermissionRequest, "metadata">): Map
 }
 
 /**
- * The ACP kind of an action: the ACP provider's own kind when Paseo kept it in `metadata.options`
- * and it agrees with the behaviour, else from the behaviour (allow `allow_once`, deny
- * `reject_once`). Paseo's `variant` (primary, secondary, danger) says nothing about persistence in
- * 0.17.5, so a native provider's "always" action is `allow_once` with its label.
+ * What makes an allow action persistent, as data: each rule says, for a request and one of its
+ * allow actions, whether Paseo marks the action as lasting beyond the request. Paseo 0.18.1 has no
+ * field for it on an action (`variant` and `intent` only say how to show it), so the marks are the
+ * ones its providers actually send:
+ *
+ * - An ACP provider's own kind: Paseo keeps the provider's options with their ACP kinds in
+ *   `metadata.options`, and an `allow_always` there is the provider's persistent option. (This is
+ *   how the fake provider's `yes-always` arrives; the action itself has only an ID, a label and
+ *   `behavior: "allow"`.)
+ * - OpenCode's own action ID `allow_always`, which Paseo answers with OpenCode's "always" reply.
+ *
+ * A provider's request that carries no such mark (Claude's tool requests have only `allow` and
+ * `deny`, with the provider's `suggestions` beside them) offers no persistent option: none is
+ * invented. A new mark found for another provider is one more rule here.
  */
-export function optionKind(action: AgentPermissionAction, kept?: ReadonlyMap<string, PermissionOptionKind>): PermissionOptionKind {
+export interface PersistenceRule {
+  readonly name: string;
+  matches(request: Pick<AgentPermissionRequest, "provider" | "metadata">, action: AgentPermissionAction, kept: ReadonlyMap<string, PermissionOptionKind>): boolean;
+}
+
+export const PERSISTENCE_RULES: readonly PersistenceRule[] = [
+  { name: "an ACP option of kind allow_always", matches: (_request, action, kept) => kept.get(action.id) === "allow_always" },
+  { name: "OpenCode's allow_always action", matches: (request, action) => request.provider === "opencode" && action.id === "allow_always" },
+];
+
+function isPersistent(request: Pick<AgentPermissionRequest, "provider" | "metadata">, action: AgentPermissionAction, kept: ReadonlyMap<string, PermissionOptionKind>): boolean {
+  return action.behavior === "allow" && PERSISTENCE_RULES.some((rule) => rule.matches(request, action, kept));
+}
+
+/**
+ * The ACP kind of an action: `allow_always` for an allow action a persistence rule marks; else the
+ * ACP provider's own kind when Paseo kept it in `metadata.options` and it agrees with the
+ * behaviour (this keeps `reject_always`); else from the behaviour (allow `allow_once`, deny
+ * `reject_once`).
+ */
+export function optionKind(
+  action: AgentPermissionAction,
+  kept?: ReadonlyMap<string, PermissionOptionKind>,
+  request: Pick<AgentPermissionRequest, "provider" | "metadata"> = { provider: "", metadata: undefined },
+): PermissionOptionKind {
+  if (isPersistent(request, action, kept ?? new Map())) return "allow_always";
   const own = kept?.get(action.id);
   if (own !== undefined && own.startsWith(action.behavior === "allow" ? "allow" : "reject")) return own;
   return action.behavior === "allow" ? "allow_once" : "reject_once";
 }
 
 /** The ACP options of a request: one per action, in Paseo's order, the option ID the action ID. */
-export function permissionOptions(request: Pick<AgentPermissionRequest, "actions" | "metadata">): PermissionOption[] {
+export function permissionOptions(request: Pick<AgentPermissionRequest, "actions" | "metadata"> & { provider?: string }): PermissionOption[] {
   const kept = keptOptionKinds(request);
-  return permissionActions(request).map((action) => ({ optionId: action.id, name: action.label, kind: optionKind(action, kept) }));
+  return permissionActions(request).map((action) => ({ optionId: action.id, name: action.label, kind: optionKind(action, kept, { provider: request.provider ?? "", metadata: request.metadata }) }));
 }
 
 /** The tool call a request is about: the ACP provider's own ID when Paseo kept it, else one made from the request. */
