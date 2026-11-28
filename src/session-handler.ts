@@ -174,9 +174,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       if (provider === undefined) {
         const available = await connection.api.providers.listAvailable().catch(() => ({ providers: [] as { provider: string; available: boolean }[] }));
         const names = available.providers.filter((entry) => entry.available).map((entry) => entry.provider);
-        throw bridgeError("no_provider", `no provider for the new session: start the bridge with --provider <id>, or give _meta.paseo.provider; available: ${names.length > 0 ? names.join(", ") : "none"}`, {
-          available: names,
-        });
+        throw bridgeError("no_provider", `no provider for the new session: start the bridge with --provider <id>, or give _meta.paseo.provider; available: ${names.length > 0 ? names.join(", ") : "none"}`);
       }
       let providerModel = provider;
       if (!provider.includes("/")) {

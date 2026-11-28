@@ -1,26 +1,19 @@
 // The bridge's connection against a real scratch daemon: `initialize` connected and unreachable,
-// the start by a client that answers "start", a host target, and `_paseo/connection` through a cut.
+// the start command named, a host target, and `_paseo/connection` through a cut.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, rmSync, symlinkSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { PASEO_EXTENSIONS } from "../src/agent.ts";
 import { AcpTestClient } from "./acp-client.ts";
 import { BRIDGE_BIN, caught, envWith, paseoMeta, spawnBridge, tempDir } from "./bridge-process.ts";
 import { CutProxy } from "./cut-proxy.ts";
-import { daemonTestGate, readPidFile, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 const cleanups: (() => Promise<void> | void)[] = [];
 afterAll(async () => {
   for (const cleanup of cleanups.reverse()) await cleanup();
 }, 60_000);
-
-/** A PATH whose first directory holds `paseo` (a link to PASEO_BIN's CLI). */
-function pathWithPaseo(bin: string): string {
-  const dir = tempDir("paseo-on-path");
-  symlinkSync(bin, join(dir, "paseo"));
-  return `${dir}${delimiter}${process.env.PATH ?? ""}`;
-}
 
 describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enabled ? "" : ` (skipped: ${gate.reason})`}`, () => {
   test("initialize connected: serverId, provider and extensions, in under 1 s", async () => {
@@ -38,7 +31,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
           const response = await client.initialize();
           const ms = Date.now() - sent;
           const meta = paseoMeta(response);
-          expect(meta.daemon).toMatchObject({ state: "connected", target: daemon.listen, serverId: daemon.serverId, startable: true, version: "0.18.1" });
+          expect(meta.daemon).toMatchObject({ state: "connected", target: daemon.listen, serverId: daemon.serverId, startCommand: `paseo daemon start --home ${daemon.home}`, version: "0.18.1" });
           expect(meta.serverId).toBe(daemon.serverId);
           expect(meta.provider).toBe("fake");
           expect(meta.extensions).toEqual([...PASEO_EXTENSIONS]);
@@ -53,7 +46,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
     }
   }, 90_000);
 
-  test("initialize unreachable once the scratch daemon is stopped: startable, the start command, no serverId", async () => {
+  test("initialize unreachable once the scratch daemon is stopped: the start command, no serverId", async () => {
     const daemon = await startScratchDaemon();
     cleanups.push(() => rmSync(daemon.home, { recursive: true, force: true }));
     await daemon.stop({ keepHome: true });
@@ -62,61 +55,27 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
     try {
       const meta = paseoMeta(await client.initialize());
       expect(meta.daemon.state).toBe("unreachable");
-      expect(meta.daemon.startable).toBe(true);
-      expect(meta.daemon.start).toEqual({ method: "cli", command: `paseo daemon start --home ${daemon.home}` });
+      expect(meta.daemon.startCommand).toBe(`paseo daemon start --home ${daemon.home}`);
+      expect(meta.daemon.startable).toBeUndefined();
       expect(meta.daemon.serverId).toBeUndefined();
       expect(meta.serverId).toBeUndefined();
       const error = await caught(client.connection.listSessions({}));
       console.log(`session/list while stopped: ${error.message}`);
-      expect(error.data).toMatchObject({ paseo: { error: "daemon_unreachable" } });
+      expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
     } finally {
       await client.close();
     }
     rmSync(daemon.home, { recursive: true, force: true });
   }, 90_000);
 
-  test("started on request: a client answering start gets method cli, then sessions are served", async () => {
-    if (!gate.enabled) return;
-    const scratch: ScratchDaemon = await startScratchDaemon();
-    const home = scratch.home;
-    await scratch.stop({ keepHome: true });
-    const env = envWith({ PATH: pathWithPaseo(gate.bin) }, scratch.env());
-    const stopStarted = () => {
-      Bun.spawnSync([gate.bin, "daemon", "stop", "--home", home], { env: env as Record<string, string>, timeout: 30_000 });
-      const pid = readPidFile(home)?.pid;
-      if (pid !== undefined) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // gone
-        }
-      }
-      rmSync(home, { recursive: true, force: true });
-    };
-    cleanups.push(stopStarted);
-    const client = spawnBridge(["--provider", "fake"], env);
-    try {
-      const sent = Date.now();
-      const { initialize, started } = await client.initializeAnsweringStart();
-      expect(paseoMeta(initialize).daemon.state).toBe("unreachable");
-      expect(started).toEqual({ started: true, method: "cli", target: readPidFile(home)!.listen });
-      console.log(`started by paseo daemon start in ${Date.now() - sent} ms (initialize included)`);
-      // The same ACP connection now reaches the daemon: session/list is served.
-      expect((await client.connection.listSessions({})).sessions).toEqual([]);
-      expect(await client.connection.extMethod("_paseo/daemon/start", {})).toMatchObject({ started: true, method: "none", alreadyRunning: true });
-    } finally {
-      await client.close();
-      stopStarted();
-    }
-  }, 180_000);
-
-  test("a --host target reaches the daemon and is not startable", async () => {
+  test("a --host target reaches the daemon and names no start command", async () => {
     const daemon = await startScratchDaemon();
     cleanups.push(() => daemon.stop());
     const client = spawnBridge(["--host", daemon.listen], envWith({ PASEO_HOME: undefined }));
     try {
       const meta = paseoMeta(await client.initialize());
-      expect(meta.daemon).toMatchObject({ state: "connected", kind: "host", startable: false, serverId: daemon.serverId, target: `tcp://${daemon.listen}` });
+      expect(meta.daemon).toMatchObject({ state: "connected", kind: "host", serverId: daemon.serverId, target: `tcp://${daemon.listen}` });
+      expect(meta.daemon.startCommand).toBeUndefined();
     } finally {
       await client.close();
       await daemon.stop();

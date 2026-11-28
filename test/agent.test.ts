@@ -30,7 +30,7 @@ describe("Honest capabilities and Paseo metadata (no daemon)", () => {
       expect(meta.version).toBe(BRIDGE_VERSION);
       expect(meta.provider).toBe("fake");
       expect(meta.extensions).toEqual([...PASEO_EXTENSIONS]);
-      expect(meta.daemon).toMatchObject({ state: "unreachable", startable: true, target: `home ${paseoHome}` });
+      expect(meta.daemon).toMatchObject({ state: "unreachable", startCommand: `paseo daemon start --home ${paseoHome}`, target: `home ${paseoHome}` });
       expect(meta.serverId).toBeUndefined();
     } finally {
       await client.close();
@@ -89,10 +89,20 @@ function fakeConnection() {
 }
 
 /** The bridge in process, over a pair of streams, with a fake daemon connection. */
-function inProcess(handler: SessionHandler) {
+function inProcess(handler: SessionHandler, options: { accepting?: boolean } = {}) {
   const fake = fakeConnection();
+  /** Connections made without reconnecting are the probe's: they count and are accepted or refused. */
+  let probes = 0;
   const target: Target = { kind: "host", host: "127.0.0.1:16790", description: "tcp://127.0.0.1:16790", source: "option" };
-  const daemon = new Daemon({ target, env: { HOME: tempDir("home") }, connect: async () => fake.connection });
+  const daemon = new Daemon({ target, env: { HOME: tempDir("home") }, connect: async (connectOptions) => {
+      if (connectOptions.reconnect?.enabled === false) {
+        probes++;
+        if (options.accepting === false) throw new Error("nothing accepts");
+        return fakeConnection().connection;
+      }
+      return fake.connection;
+    },
+  });
   const toAgent = new TransformStream();
   const toClient = new TransformStream();
   const notifications: { method: string; params: unknown }[] = [];
@@ -103,7 +113,7 @@ function inProcess(handler: SessionHandler) {
     extNotification: async (method, params) => void notifications.push({ method, params }),
   };
   const connection = new ClientSideConnection(() => client, { writable: toAgent.writable, readable: toClient.readable });
-  return { fake, daemon, bridge, connection, notifications };
+  return { fake, daemon, bridge, connection, notifications, probes: () => probes };
 }
 
 describe("The agent in process", () => {
@@ -120,13 +130,24 @@ describe("The agent in process", () => {
     const init = await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
     const meta = paseoMeta(init);
     expect(meta.serverId).toBe("srv_fake");
-    expect(meta.daemon).toMatchObject({ state: "connected", serverId: "srv_fake", startable: false, kind: "host" });
+    expect(meta.daemon).toMatchObject({ state: "connected", serverId: "srv_fake", kind: "host" });
     expect(await connection.listSessions({})).toEqual({ sessions: [] });
     expect(seen).toEqual(["list srv_fake fake"]);
     // The stub refuses what is not built yet.
     expect((await caught(connection.newSession({ cwd: "/tmp", mcpServers: [] }))).code).toBe(-32601);
-    // Already running: started at once, nothing run.
-    expect(await connection.extMethod("_paseo/daemon/start", {})).toMatchObject({ started: true, method: "none", alreadyRunning: true });
+    // The bridge starts nothing: the method is gone.
+    expect((await caught(connection.extMethod("_paseo/daemon/start", {}))).code).toBe(-32601);
+    await daemon.close();
+  });
+
+  test("while the SDK reconnects and nothing accepts, a daemon-needing call says the daemon is not running", async () => {
+    const { connection, fake, probes, daemon } = inProcess(stubSessionHandler, { accepting: false });
+    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    fake.set({ status: "disconnected", reason: "cut", nextRetryAt: new Date(Date.now() + 3000).toISOString() });
+    const error = await caught(connection.listSessions({}));
+    expect(error.message).toBe("Paseo is not reachable (tcp://127.0.0.1:16790); check the host and that its daemon is running");
+    expect(error.message).not.toContain("reconnecting");
+    expect(probes()).toBe(1);
     await daemon.close();
   });
 
@@ -140,7 +161,7 @@ describe("The agent in process", () => {
     // While reconnecting the daemon-needing methods say so.
     const during = await caught(connection.listSessions({}));
     expect(during.message).toBe("Lost the connection to Paseo (tcp://127.0.0.1:16790); reconnecting, try again shortly");
-    expect(during.data).toMatchObject({ paseo: { error: "daemon_unreachable", reconnecting: true } });
+    expect(during.data).toEqual({ paseo: { error: "daemon_unreachable", target: "tcp://127.0.0.1:16790" } });
     fake.set({ status: "connected" });
     fake.set({ status: "disconnected", reason: "Incorrect password" });
     await Bun.sleep(50);

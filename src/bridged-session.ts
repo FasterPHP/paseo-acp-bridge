@@ -298,11 +298,9 @@ export class BridgedSession {
     else if (state === "cancelled") prompt.resolve({ stopReason: "cancelled" });
     else {
       const error = params.error;
-      prompt.reject(
-        new RequestError(-32603, `the turn failed: ${error?.message ?? "unknown error"}`, {
-          paseo: { turn: "failed", turnId, ...(error?.code !== undefined ? { code: error.code } : {}), ...(error?.diagnostic !== undefined ? { diagnostic: error.diagnostic } : {}) },
-        }),
-      );
+      this.io.log.log("turn failed", { sessionId: this.sessionId, turnId, code: error?.code, diagnostic: error?.diagnostic });
+      const detail = error?.diagnostic !== undefined && error.diagnostic !== error.message ? ` (${error.diagnostic})` : "";
+      prompt.reject(bridgeError("turn_failed", `the turn failed: ${error?.message ?? "unknown error"}${detail}`));
     }
   }
 
@@ -430,7 +428,7 @@ export class BridgedSession {
     if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
     if (await this.foreignTurnRunning()) {
       this.io.log.log("prompt refused: turn_running", { sessionId: this.sessionId, turnId: this.foreignTurnId });
-      throw bridgeError("turn_running", TURN_RUNNING_MESSAGE, { sessionId: this.sessionId });
+      throw bridgeError("turn_running", TURN_RUNNING_MESSAGE);
     }
     if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
     const clientMessageId = `paseo-acp-bridge-${crypto.randomUUID()}`;
@@ -461,7 +459,7 @@ export class BridgedSession {
       if (this.prompt === prompt) this.prompt = null;
       // The answer may already have come (the turn ended before the send's own failure arrived).
       if (prompt.delivery === "sending" && prompt.turnId !== null) return answered;
-      throw new RequestError(-32603, `the prompt could not be sent to Paseo: ${message(error)}`, { sessionId: this.sessionId });
+      throw new RequestError(-32603, `the prompt could not be sent to Paseo: ${message(error)}`);
     }
     return answered;
   }
@@ -644,7 +642,7 @@ export class BridgedSession {
       this.mapper.abandonOwnMessage(prompt.clientMessageId);
       this.io.log.log("prompt delivery unconfirmed", { sessionId: this.sessionId, clientMessageId: prompt.clientMessageId });
       prompt.reject(
-        bridgeError("delivery_unconfirmed", DELIVERY_UNCONFIRMED_MESSAGE, { sessionId: this.sessionId }),
+        bridgeError("delivery_unconfirmed", DELIVERY_UNCONFIRMED_MESSAGE),
       );
     }
     const open = new Set(this.openTurns());

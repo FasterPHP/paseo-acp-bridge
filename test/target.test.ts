@@ -243,9 +243,7 @@ describe("Credentials", () => {
       try {
         const initialize = await client.initialize();
         const list = await caught(client.connection.listSessions({}));
-        // Only the host target is asked to start (it is never startable, so nothing runs).
-        const start = (args as readonly string[]).includes("--host") ? await caught(client.connection.extMethod("_paseo/daemon/start", {})) : undefined;
-        const everything = JSON.stringify({ initialize, list, start }) + client.stderr;
+        const everything = JSON.stringify({ initialize, list }) + client.stderr;
         expect(client.stderr).toContain("unreachable");
         expect(everything).not.toContain("s3cret");
       } finally {

@@ -2,8 +2,7 @@
 // every message the agent sends in order: session updates, extension notifications such as
 // `_paseo/*`, requests such as `session/request_permission`, and `$/cancel_request`. It answers
 // permission requests by a policy (an option ID, `cancelled`, a function, or `manual`, where the
-// test answers later), and can play the part of a client that answers "start" by calling
-// `_paseo/daemon/start` when `initialize` says the daemon is unreachable and startable.
+// test answers later).
 //
 // It never answers on its own for a request the agent withdrew: a `$/cancel_request` for an open
 // permission resolves it as `cancelled`, and the record keeps both.
@@ -230,20 +229,6 @@ export class AcpTestClient {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "acp-test-client", version: "0.0.0" },
     });
-  }
-
-  /**
-   * Initialises, and when `_meta.paseo.daemon` says the daemon is unreachable and startable,
-   * answers "start" as a native client would: calls `_paseo/daemon/start` and returns its answer.
-   */
-  async initializeAnsweringStart(): Promise<{ initialize: InitializeResponse; started?: Record<string, unknown> }> {
-    const initialize = await this.initialize();
-    const daemon = (initialize.agentCapabilities?._meta as { paseo?: { daemon?: { state?: string; startable?: boolean } } } | undefined)?.paseo?.daemon;
-    if (daemon?.state === "unreachable" && daemon.startable === true) {
-      const started = await this.connection.extMethod("_paseo/daemon/start", {});
-      return { initialize, started };
-    }
-    return { initialize };
   }
 
   /** Closes stdin (the client leaves) and waits for the agent to exit, killing it after `timeoutMs`. */

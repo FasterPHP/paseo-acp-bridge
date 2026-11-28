@@ -1,6 +1,6 @@
 // The bridge's ACP agent. It answers `initialize` itself (honest capabilities, `agentInfo`,
 // `_meta.paseo` with the daemon's state), puts the daemon check in front of the methods that need
-// the daemon, serves `_paseo/daemon/start`, turns the connection's state changes into
+// the daemon, turns the connection's state changes into
 // `_paseo/connection` notifications, and hands every session method to a `SessionHandler`
 // (src/sessions.ts).
 import {
@@ -19,12 +19,11 @@ import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "daemon_start", "runtime"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
 /** The extension methods the bridge serves. */
-export const DAEMON_START_METHOD = "_paseo/daemon/start";
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
 
 export interface BridgeOptions {
@@ -127,11 +126,6 @@ export function startBridge(options: BridgeOptions): Bridge {
     prompt: (params) => handler.prompt(params, context),
     cancel: (params) => handler.cancel(params, context),
     extMethod: async (method, _params) => {
-      if (method === DAEMON_START_METHOD) {
-        const result = await daemon.start();
-        log.log("daemon start answered", result);
-        return result;
-      }
       throw RequestError.methodNotFound(method);
     },
     extNotification: async (method) => {
