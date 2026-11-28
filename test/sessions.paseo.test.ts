@@ -114,12 +114,13 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "fail" }] }));
     console.log(`failed turn: ${error.message} ${JSON.stringify(error.data)}`);
     expect(error.code).not.toBe(-32000);
-    expect(error.data).toMatchObject({ paseo: { turn: "failed" } });
-    expect(JSON.stringify(error.data)).toContain("fake provider failure");
+    expect(error.data).toEqual({ paseo: { error: "turn_failed" } });
+    expect(error.message).toStartWith("the turn failed: ");
+    expect(error.message).toContain("fake provider failure");
     expect(turns(client, sessionId)).toEqual(["started:self", "failed:self"]);
   }, 60_000);
 
-  test("cancel a held turn: Paseo reports it cancelled and the stop reason is cancelled", async () => {
+  test("Cancel a held turn: Paseo reports it cancelled and the stop reason is cancelled", async () => {
     const client = h.bridge();
     await client.initialize();
     const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });

@@ -299,8 +299,10 @@ export class BridgedSession {
     else {
       const error = params.error;
       this.io.log.log("turn failed", { sessionId: this.sessionId, turnId, code: error?.code, diagnostic: error?.diagnostic });
-      const detail = error?.diagnostic !== undefined && error.diagnostic !== error.message ? ` (${error.diagnostic})` : "";
-      prompt.reject(bridgeError("turn_failed", `the turn failed: ${error?.message ?? "unknown error"}${detail}`));
+      const text = error?.message ?? "unknown error";
+      const diagnostic = error?.diagnostic;
+      const detail = diagnostic === undefined || diagnostic.includes(text) ? (diagnostic ?? text) : `${text} (${diagnostic})`;
+      prompt.reject(bridgeError("turn_failed", `the turn failed: ${detail}`));
     }
   }
 
@@ -713,16 +715,29 @@ export class BridgedSession {
   }
 
   /**
-   * `session/cancel`: cancels the running turn in Paseo when this bridge's prompt is open. A turn
-   * another client started is never cancelled by a client that has no prompt in it.
+   * `session/cancel`: cancels the turn running on the agent in Paseo, whichever client started it;
+   * an open prompt of this bridge is then answered by the turn's end. With no turn running it
+   * sends nothing to the daemon.
    */
   async cancel(): Promise<void> {
     const prompt = this.prompt;
-    if (prompt === null) {
-      this.io.log.log("cancel ignored: no prompt of this bridge is open", { sessionId: this.sessionId });
+    if (prompt !== null) {
+      prompt.cancelRequested = true;
+      await this.cancelInPaseo();
       return;
     }
-    prompt.cancelRequested = true;
+    let running: boolean;
+    try {
+      running = await this.foreignTurnRunning();
+    } catch (error) {
+      this.io.log.log("cancel ignored: the agent's state could not be read", { sessionId: this.sessionId, error: message(error) });
+      return;
+    }
+    if (!running) {
+      this.io.log.log("cancel ignored: no turn is running", { sessionId: this.sessionId });
+      return;
+    }
+    this.io.log.log("cancelling a turn started elsewhere", { sessionId: this.sessionId, turnId: this.foreignTurnId });
     await this.cancelInPaseo();
   }
 

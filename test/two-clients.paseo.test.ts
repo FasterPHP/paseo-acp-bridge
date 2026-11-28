@@ -203,6 +203,34 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     expect((await client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
   }, 60_000);
 
+  test("Cancel another client's turn: mobile's held turn is cancelled by the bridge client's session/cancel, with origin other", async () => {
+    const agentId = await h.mobile.create(h.cwd);
+    const client = await loaded(agentId);
+    await h.mobile.prompt(agentId, "held");
+    await client.waitFor(() => (turns(client, agentId).includes("started:other") ? true : undefined), 15_000, "the foreign turn");
+    expect(client.stderr).not.toContain("cancelling a turn started elsewhere");
+    await client.connection.cancel({ sessionId: agentId });
+    await h.mobile.waitForEvent(agentId, "turn_canceled");
+    await client.waitFor(() => (turns(client, agentId).includes("cancelled:other") ? true : undefined), 15_000, "the cancelled end");
+    expect(turns(client, agentId)).toEqual(["started:other", "cancelled:other"]);
+    expect(client.stderr).toContain("cancelling a turn started elsewhere");
+    // The agent is idle again: the client's own prompt goes through.
+    expect((await client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
+  }, 60_000);
+
+  test("Nothing running: session/cancel on an idle agent sends nothing to the daemon", async () => {
+    const agentId = await h.mobile.create(h.cwd);
+    const client = await loaded(agentId);
+    const before = h.mobile.streamEvents(agentId).length;
+    await client.connection.cancel({ sessionId: agentId });
+    await client.waitFor(() => (client.stderr.includes("cancel ignored: no turn is running") ? true : undefined), 15_000, "the ignored cancel");
+    await Bun.sleep(500);
+    expect(h.mobile.streamEvents(agentId, "turn_canceled")).toHaveLength(0);
+    expect(h.mobile.streamEvents(agentId)).toHaveLength(before);
+    expect(client.stderr).not.toContain("cancelling a turn started elsewhere");
+    expect(turns(client, agentId)).toEqual([]);
+  }, 60_000);
+
   test("steer, recorded: on an idle agent an ordinary turn; in a running turn it interrupts, as interrupt does", async () => {
     const agentId = await h.mobile.create(h.cwd);
     await h.mobile.watch(agentId);
