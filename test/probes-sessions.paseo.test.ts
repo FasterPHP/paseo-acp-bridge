@@ -74,6 +74,7 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
       providers: {
         fakel: fakeProviderEntry("Fake legacy", logs.fakel, ["--discovery", "legacy", "--commands"]),
         fakec: fakeProviderEntry("Fake config", logs.fakec, ["--discovery", "config", "--commands"]),
+        fakeplain: fakeProviderEntry("Fake plain", join(base, "fakeplain.log")),
       },
     });
     connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
@@ -189,8 +190,8 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
 
     test("P2 a provider advertising none of it: no models, no modes", async () => {
       const cwd = workdir();
-      expect((await connection.api.providers.listModels("fake", { cwd })).models).toEqual([]);
-      expect((await connection.api.providers.listModes("fake", { cwd })).modes).toEqual([]);
+      expect((await connection.api.providers.listModels("fakeplain", { cwd })).models).toEqual([]);
+      expect((await connection.api.providers.listModes("fakeplain", { cwd })).modes).toEqual([]);
     }, 60_000);
   });
 

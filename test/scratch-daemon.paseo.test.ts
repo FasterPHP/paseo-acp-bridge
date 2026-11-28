@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { connect } from "../src/paseo-adapter.ts";
 import { canConnect, daemonTestGate, PORT_MAX, PORT_MIN, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
@@ -32,6 +33,34 @@ describe.skipIf(!gate.enabled)(`scratch daemon${gate.enabled ? "" : ` (skipped: 
       expect(alive).toBe(false);
     } finally {
       if (!stopped) await daemon.stop();
+    }
+  }, 120_000);
+
+  test("both fake providers are ready, with their labels, models and thinking options", async () => {
+    const daemon = await startScratchDaemon();
+    try {
+      const connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      try {
+        const snapshot = await connection.api.providers.waitForReady({ timeoutMs: 60_000 });
+        const entry = (id: string) => snapshot.entries.find((candidate) => candidate.provider === id) as any;
+        for (const [id, label] of [
+          ["fake", "Fake"],
+          ["fake2", "Fake two"],
+        ] as const) {
+          expect(entry(id)?.status).toBe("ready");
+          expect(entry(id)?.label).toBe(label);
+          const models = (await connection.api.providers.listModels(id)).models!;
+          expect(models.map((model) => ({ id: model.id, isDefault: model.isDefault, thinking: model.thinkingOptions?.map((option) => option.id) ?? [] }))).toEqual([
+            { id: `${id}-fast`, isDefault: true, thinking: [] },
+            { id: `${id}-deep`, isDefault: false, thinking: ["low", "high"] },
+          ]);
+          expect((await connection.api.providers.listModes(id)).modes!.map((mode) => mode.id)).toEqual(["ask", "code"]);
+        }
+      } finally {
+        await connection.close();
+      }
+    } finally {
+      await daemon.stop();
     }
   }, 120_000);
 });

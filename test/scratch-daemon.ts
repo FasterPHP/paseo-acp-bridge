@@ -1,6 +1,6 @@
 // A scratch Paseo daemon for tests and manual runs: a temporary PASEO_HOME with its own
 // `config.json` (a listen port between 16700 and 16799, relay off, no resume on start-up, the
-// `fake` provider), started with `paseo daemon start`, waited for (its `paseo.pid` and a TCP
+// `fake` and `fake2` providers), started with `paseo daemon start`, waited for (its `paseo.pid` and a TCP
 // connection to the published endpoint), then stopped and removed.
 //
 // Guards, checked before anything runs: it refuses a home that resolves to the default home
@@ -67,6 +67,8 @@ export interface ScratchDaemon {
   readonly serverId: string | undefined;
   /** The fake provider's log (`--log`), one JSON object a line. */
   readonly fakeLog: string;
+  /** The second fake provider's log (`fake2`). */
+  readonly fake2Log: string;
   /** The environment for a process that should target this daemon (PASEO_HOME, no PASEO_HOST). */
   env(base?: Record<string, string | undefined>): Record<string, string>;
   /** Stops the daemon (and, unless `keepHome`, removes its home). Safe to call twice. */
@@ -245,10 +247,13 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
   }
   mkdirSync(home, { recursive: true });
   const fakeLog = join(home, "fake-provider.log");
+  const fake2Log = join(home, "fake2-provider.log");
   const providers: Record<string, ProviderEntry> = {
     // The built-in providers are switched off, so the scratch daemon starts and probes nothing but the fake.
     ...Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])),
-    fake: { extends: "acp", label: "Fake", command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", fakeLog, ...(options.fakeArgs ?? [])] },
+    fake: { extends: "acp", label: "Fake", command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", fakeLog, "--discovery", "rich", ...(options.fakeArgs ?? [])] },
+    // A second provider with another label, other models and commands.
+    fake2: fakeProviderEntry("Fake two", fake2Log, ["--discovery", "rich", "--model-prefix", "fake2", "--commands"]),
     ...options.providers,
   };
   writeFileSync(join(home, "config.json"), `${JSON.stringify(scratchConfig(port, providers, options.passwordHash), null, 2)}\n`);
@@ -288,6 +293,7 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
       pid: pidFile.pid,
       serverId: pidFile.serverId,
       fakeLog,
+      fake2Log,
       env(base = process.env) {
         return cliEnv(home, base);
       },

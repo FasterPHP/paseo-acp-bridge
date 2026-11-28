@@ -39,6 +39,12 @@
 //                         config  `configOptions` only: `mode`, `model` and `effort` (category
 //                                 `thought_level`, whose choices depend on the model), set with
 //                                 `session/set_config_option`
+//                         rich    as a full agent does it: the `modes` and `models` states, the
+//                                 models `<prefix>-fast` (no thinking) and `<prefix>-deep`
+//                                 (thinking `low` and `high`, in its `_meta`), and an `effort`
+//                                 config option (`thought_level`) while the model has levels; mode
+//                                 and model set as in `legacy`, the effort as in `config`
+//   --model-prefix <p>  the prefix of the `rich` shape's model IDs and labels (default `fake`)
 //   --commands          send `available_commands_update` after `session/new` (`review` with an
 //                       input hint, `plan`), and after each turn a list with one more command
 //                       (`after-turn-<n>`)
@@ -71,20 +77,21 @@ import {
 
 export const FAKE_PROVIDER_INFO = { name: "fake-provider", title: "Fake provider", version: "0.0.1" } as const;
 
-export type DiscoveryShape = "legacy" | "config";
+export type DiscoveryShape = "legacy" | "config" | "rich";
 
 interface Options {
   logPath?: string;
   sessionsPath?: string;
   slowSeconds: number;
   discovery?: DiscoveryShape;
+  modelPrefix: string;
   commands: boolean;
   close: boolean;
   logMethods: boolean;
 }
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { slowSeconds: 20, commands: false, close: false, logMethods: false };
+  const options: Options = { slowSeconds: 20, commands: false, close: false, logMethods: false, modelPrefix: "fake" };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (): string => {
@@ -97,9 +104,9 @@ function parseOptions(argv: string[]): Options {
     else if (arg === "--slow-seconds") options.slowSeconds = Number(value());
     else if (arg === "--discovery") {
       const shape = value();
-      if (shape !== "legacy" && shape !== "config") throw new Error(`fake-provider: --discovery is legacy or config, not ${shape}`);
+      if (shape !== "legacy" && shape !== "config" && shape !== "rich") throw new Error(`fake-provider: --discovery is legacy, config or rich, not ${shape}`);
       options.discovery = shape;
-    } else if (arg === "--commands") options.commands = true;
+    } else if (arg === "--model-prefix") options.modelPrefix = value(); else if (arg === "--commands") options.commands = true;
     else if (arg === "--close") options.close = true;
     else if (arg === "--log-methods") options.logMethods = true;
     else throw new Error(`fake-provider: unknown option ${arg}`);
@@ -216,12 +223,53 @@ interface SessionSettings {
   effort: string;
 }
 
-function defaultSettings(): SessionSettings {
+function defaultSettings(options: { discovery?: DiscoveryShape; modelPrefix: string }): SessionSettings {
+  if (options.discovery === "rich") return { mode: "code", model: `${options.modelPrefix}-fast`, effort: "high" };
   return { mode: "code", model: "fake-fast", effort: "low" };
 }
 
+/** The `rich` shape's models: `<prefix>-fast` without thinking, `<prefix>-deep` with `low` and `high`. */
+export function richModels(prefix: string): { modelId: string; name: string; description: string; _meta: Record<string, unknown> }[] {
+  const label = prefix.charAt(0).toUpperCase() + prefix.slice(1);
+  return [
+    { modelId: `${prefix}-fast`, name: `${label} fast`, description: "Quick answers", _meta: { supportsReasoningEffort: false } },
+    {
+      modelId: `${prefix}-deep`,
+      name: `${label} deep`,
+      description: "Slow answers",
+      _meta: {
+        reasoningEfforts: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High", default: true },
+        ],
+      },
+    },
+  ];
+}
+
+/** The thought levels of a `rich` model. */
+export function richThoughtLevels(modelId: string): { value: string; name: string }[] {
+  return modelId.endsWith("-deep")
+    ? [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ]
+    : [];
+}
+
+function richState(prefix: string, settings: SessionSettings): Record<string, unknown> {
+  const levels = richThoughtLevels(settings.model);
+  return {
+    modes: { availableModes: FAKE_MODES.map((mode) => ({ ...mode })), currentModeId: settings.mode },
+    models: { availableModels: richModels(prefix), currentModelId: settings.model },
+    configOptions:
+      levels.length === 0 ? [] : [{ id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: settings.effort, options: levels }],
+  };
+}
+
 /** The session state a discovery shape adds to `session/new` and `session/load` answers. */
-export function discoveryState(shape: DiscoveryShape | undefined, settings: SessionSettings): Record<string, unknown> {
+export function discoveryState(shape: DiscoveryShape | undefined, settings: SessionSettings, modelPrefix = "fake"): Record<string, unknown> {
+  if (shape === "rich") return richState(modelPrefix, settings);
   if (shape === "legacy") {
     return {
       modes: { availableModes: FAKE_MODES.map((mode) => ({ ...mode })), currentModeId: settings.mode },
@@ -280,7 +328,7 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
   const settingsOf = (sessionId: string): SessionSettings => {
     let current = settings.get(sessionId);
     if (current === undefined) {
-      current = defaultSettings();
+      current = defaultSettings(options);
       settings.set(sessionId, current);
     }
     return current;
@@ -418,7 +466,7 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
       const sessionId = `fake-${process.pid}-${Date.now().toString(36)}-${++sessionCounter}`;
       store.put({ sessionId, cwd: params.cwd, title: null, updatedAt: new Date().toISOString(), updates: [] });
       advertiseCommands(sessionId);
-      return { sessionId, ...discoveryState(options.discovery, settingsOf(sessionId)) } as NewSessionResponse;
+      return { sessionId, ...discoveryState(options.discovery, settingsOf(sessionId), options.modelPrefix) } as NewSessionResponse;
     },
 
     async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
@@ -429,7 +477,7 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         await conn.sessionUpdate({ sessionId: session.sessionId, update });
       }
       advertiseCommands(session.sessionId);
-      return { ...discoveryState(options.discovery, settingsOf(session.sessionId)) } as LoadSessionResponse;
+      return { ...discoveryState(options.discovery, settingsOf(session.sessionId), options.modelPrefix) } as LoadSessionResponse;
     },
 
     async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -501,7 +549,7 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
 
     async setSessionMode(params) {
       log.record("session/set_mode", params);
-      if (options.discovery === "legacy") {
+      if (options.discovery === "legacy" || options.discovery === "rich") {
         if (!FAKE_MODES.some((mode) => mode.id === params.modeId)) throw RequestError.invalidParams({ modeId: params.modeId });
         settingsOf(params.sessionId).mode = params.modeId;
       }
@@ -510,9 +558,16 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
 
     async setSessionConfigOption(params) {
       log.record("session/set_config_option", params);
-      if (options.discovery !== "config") throw RequestError.methodNotFound("session/set_config_option");
       const current = settingsOf(params.sessionId);
       const value = String(params.value);
+      if (options.discovery === "rich") {
+        if (params.configId !== "effort" || !richThoughtLevels(current.model).some((level) => level.value === value)) {
+          throw RequestError.invalidParams({ configId: params.configId, value: params.value });
+        }
+        current.effort = value;
+        return { configOptions: richState(options.modelPrefix, current).configOptions } as unknown as SetSessionConfigOptionResponse;
+      }
+      if (options.discovery !== "config") throw RequestError.methodNotFound("session/set_config_option");
       if (params.configId === "mode" && FAKE_MODES.some((mode) => mode.id === value)) current.mode = value;
       else if (params.configId === "model" && FAKE_MODELS.some((model) => model.modelId === value)) {
         current.model = value;
@@ -536,6 +591,16 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         const { sessionId, modelId } = params as { sessionId: string; modelId: string };
         if (!FAKE_MODELS.some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
         settingsOf(sessionId).model = modelId;
+        return {};
+      }
+      if (method === "session/set_model" && options.discovery === "rich") {
+        const { sessionId, modelId } = params as { sessionId: string; modelId: string };
+        if (!richModels(options.modelPrefix).some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
+        const current = settingsOf(sessionId);
+        current.model = modelId;
+        // The thought level follows the model: the client hears the new config options before the answer.
+        if (!richThoughtLevels(modelId).some((level) => level.value === current.effort)) current.effort = "high";
+        await conn.sessionUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions: richState(options.modelPrefix, current).configOptions } as never });
         return {};
       }
       throw RequestError.methodNotFound(method);
