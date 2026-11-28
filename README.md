@@ -53,7 +53,8 @@ acp-tui (`config.jsonc`):
 ```
 
 then `acp-tui paseo`. A client that does not search the `PATH` needs the full path of the command. A remote daemon is reached with `--host` or `PASEO_HOST` (`PASEO_PASSWORD` for its password).
-<!-- TODO(workspaces): add the Workspace config option and the --workspace entry for a remote host, once the workspaces change is merged. -->
+
+A daemon on another machine needs a workspace for each new session, since a directory on your machine means nothing there: add one entry per workspace, with `--workspace <name or path>` (a name, as Paseo lists it, or the workspace's path on the daemon's host), or choose it with the `Workspace` config option in a client that shows config options. See [Workspaces](#workspaces).
 
 ## Usage
 
@@ -68,7 +69,7 @@ paseo-acp-bridge --version | --help
 | `--provider <id>` | the Paseo provider for new sessions (also a client's `_meta.paseo.provider` on `session/new`) |
 | `--home <dir>` | the daemon of this Paseo home (else `PASEO_HOME`, else `~/.paseo`) |
 | `--host <host>` | the daemon at this host (else `PASEO_HOST`); a home and a host given together is an error (`TARGET_AMBIGUOUS`, exit status 2) |
-| `--workspace <name or path>` | the workspace for new sessions, by name, then host path <!-- TODO(workspaces): describe once merged. --> |
+| `--workspace <name or path>` | the workspace for new sessions, matched by name first, then by the workspace's path on the daemon's host; an unknown value fails the first prompt with `workspace_unavailable`, listing the daemon's workspaces |
 | `--debug` | log to stderr (also `PASEO_ACP_BRIDGE_DEBUG=1`), never with a password or credential |
 | `--version`, `--help` | print and exit, without connecting to any daemon |
 
@@ -90,6 +91,18 @@ Each Paseo agent is one ACP session whose ID is the agent ID.
 When the link to the daemon drops, the bridge sends `_paseo/connection` (`reconnecting`, then `connected`) and keeps open prompts open. After the reconnect it fetches what it missed and sends each missed update once, ends turns that ended meanwhile, withdraws permission requests answered elsewhere and issues those still open; when the daemon's history was replaced or cannot be read after the bridge's position (a restarted daemon starts a new epoch), it sends `_paseo/timeline_reset` instead, and a client should load the session again. A prompt is never sent twice: if the link dropped before the daemon confirmed it, the bridge waits for its turn when the daemon has it, and otherwise fails it with `delivery_unconfirmed`. If the daemon refuses the bridge's credentials the connection is given up (`_paseo/connection` `disconnected`, open prompts fail with `daemon_auth_failed`) and the next request connects afresh.
 
 Errors the bridge originates use JSON-RPC code -32603 with a message that holds every detail and data of the form `{ "paseo": { "error": <kind>, "target": <daemon> } }`; the kinds are `daemon_unreachable`, `daemon_auth_failed`, `turn_running`, `turn_failed`, `delivery_unconfirmed`, `no_provider`, `session_not_found`, `session_unreadable`, `workspace_required`, `workspace_unavailable`, `config_rejected`, `session_open`, `already_imported` and `import_failed`.
+
+### Workspaces
+
+A Paseo daemon groups agents by workspace (a directory on its host). A target is **local** when it is a home, a host on loopback (`localhost`, `127.0.0.0/8`, `::1`), a Unix socket or pipe, or a bare port; anything else is **remote** (names are not resolved). `initialize` reports it as `_meta.paseo.daemon.remote`, and the `workspaces` extension.
+
+- **Local target:** a new session runs in the directory the client gives (its `cwd`), or in the workspace chosen as below. The agent is created through the daemon's workspace for that directory, so each directory has one workspace rather than one per agent.
+- **Remote target:** the client's `cwd` means nothing on the daemon's host, so a workspace must be chosen, by the `Workspace` config option or by `--workspace`; otherwise the first prompt fails with `workspace_required` and a message that says how. Paths are never translated: the workspace's path is the daemon host's, and is shown as it is.
+- **The `Workspace` config option** (a select) lists `""` (locally "This directory (<cwd>)", remotely "No workspace chosen") and then one entry per workspace, with its path as the description. The workspace at the client's `cwd` is selected when there is one, else the one `--workspace` names, else `""`. It can be changed until the first prompt; after the session exists (and on a load) it holds only the session's own workspace, and changing it fails with `config_rejected`.
+- **`--workspace <name or path>`** chooses for every new session on the connection, which suits clients that cannot show config options: use one `agent_servers` entry per workspace.
+- **`session/list`** on a remote target ignores the client's `cwd` and, with `--workspace`, lists that workspace's sessions.
+- **`_paseo/workspaces/list`** answers `{ workspaces: [{ id, name, title?, path }] }`; a client that has listed them receives `_paseo/workspaces_changed` (`{ kind: "upsert", workspace }` or `{ kind: "remove", id }`) when the daemon adds, changes or archives one.
+- A directory the daemon cannot open (missing, or unreadable) fails the first prompt with `workspace_unavailable`, before anything is created.
 
 ### Importing a session
 
