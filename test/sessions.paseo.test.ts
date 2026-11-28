@@ -98,6 +98,9 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     expect(calls[1]!.content?.[0]?.type).toBe("diff");
     expect(JSON.stringify(updates)).not.toContain('"terminal"');
     expect(turns(client, sessionId)).toEqual(["started:self", "completed:self"]);
+    // The first prompt created the agent with it; a later one states its active-turn behaviour.
+    expect(client.stderr).toContain('"creating":true');
+    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
     expect(client.stderr).toContain('"activeTurnBehavior":"steer"');
   }, 60_000);
 
