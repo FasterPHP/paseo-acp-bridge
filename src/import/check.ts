@@ -1,0 +1,63 @@
+// The open-session check of an import: before a session of a provider's own store is brought into
+// Paseo, ask whether that provider's program has it open, since importing while it runs silently
+// forks the session.
+//
+// The check is a table keyed by Paseo provider ID. Each row is a small module in this directory
+// that answers `open` (with the process and its working directory), `not_open` or `unknown` (with
+// a reason). It is best effort and read-only. It reads only what the provider's own program keeps
+// (for Claude, Claude Code's session files); it never reads a client's own data, such as an ACP
+// client's session index, and nothing here may name one. A provider without a row is `unknown`.
+//
+// Rows are added in `ROWS` below, one per provider whose program leaves a signal that tells an open
+// session from a stale one.
+
+/** What a row needs: the environment it reads (`HOME`, `CLAUDE_CONFIG_DIR`, ...), never a client's data. */
+export interface CheckContext {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+/** The answer of a check. */
+export type OpenCheck =
+  /** The session is open in `program` (process `pid`, working directory `cwd`). */
+  | { readonly state: "open"; readonly program: string; readonly pid: number; readonly cwd: string }
+  | { readonly state: "not_open" }
+  /** The check cannot tell, and says why in words a person can read. */
+  | { readonly state: "unknown"; readonly reason: string };
+
+/** One provider's check. It may be asynchronous; a throw is reported as `unknown`. */
+export type CheckRow = (sessionId: string, context: CheckContext) => OpenCheck | Promise<OpenCheck>;
+
+/** The rows, by Paseo provider ID. The Claude row is added by the Claude row's own module. */
+const ROWS: Record<string, CheckRow> = {};
+
+/** The provider IDs that have a row. */
+export function providersWithRows(): string[] {
+  return Object.keys(ROWS);
+}
+
+/**
+ * Asks the provider's row whether the session is open. A provider without a row, and a row that
+ * fails, give `unknown` with a reason.
+ */
+export async function checkOpenSession(provider: string, sessionId: string, context: CheckContext = { env: process.env }): Promise<OpenCheck> {
+  const row = Object.hasOwn(ROWS, provider) ? ROWS[provider] : undefined;
+  if (row === undefined) {
+    return { state: "unknown", reason: `paseo-acp-bridge cannot tell whether a ${provider} session is open: it has no check for that provider` };
+  }
+  try {
+    return await row(sessionId, context);
+  } catch (error) {
+    return { state: "unknown", reason: `the check for ${provider} failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/** For tests: runs `body` with extra rows registered, removing them afterwards. */
+export async function withRows<T>(rows: Record<string, CheckRow>, body: () => Promise<T>): Promise<T> {
+  const added = Object.keys(rows).filter((key) => !Object.hasOwn(ROWS, key));
+  Object.assign(ROWS, rows);
+  try {
+    return await body();
+  } finally {
+    for (const key of added) delete ROWS[key];
+  }
+}

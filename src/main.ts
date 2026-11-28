@@ -1,6 +1,6 @@
 // paseo-acp-bridge: an ACP agent over stdio for the agents of a Paseo daemon.
 //
-//   paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--debug]
+//   paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
 //
 // Start-up: the target is chosen (a mistake there, such as TARGET_AMBIGUOUS, is printed to stderr
 // with exit status 2 before any input is read), detection starts at once (`initialize` waits for
@@ -14,12 +14,13 @@ import { DebugLog } from "./log.ts";
 import { createSessionHandler } from "./session-handler.ts";
 import type { SessionHandler } from "./sessions.ts";
 import { secretsOf, selectTarget, TargetError, type Target } from "./target.ts";
-import { BRIDGE_VERSION } from "./version.ts";
+import { BRIDGE_VERSION, CLIENT_VERSION } from "./version.ts";
 
 export interface CliOptions {
   provider?: string;
   home?: string;
   host?: string;
+  workspace?: string;
   debug: boolean;
   help: boolean;
   version: boolean;
@@ -29,15 +30,21 @@ export class UsageError extends Error {
   override readonly name = "UsageError";
 }
 
-export const USAGE = `usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--debug]
+export const USAGE = `usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
+       paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
 
-  --provider <id>  the Paseo provider for new sessions
-  --home <dir>     the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
-  --host <host>    the daemon at this host (else PASEO_HOST)
-  --debug          log to stderr (also PASEO_ACP_BRIDGE_DEBUG=1)
-  --version        print the version
+  --provider <id>            the Paseo provider for new sessions
+  --home <dir>               the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
+  --host <host>              the daemon at this host (else PASEO_HOST)
+  --workspace <name or path> the workspace for new sessions (by name, then host path)
+  --debug                    log to stderr (also PASEO_ACP_BRIDGE_DEBUG=1)
+  --version                  print the version
+  --help                     print this text
+
+import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
+  brings a session of a provider's own store into Paseo (with the target options above).
 `;
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -63,6 +70,9 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         break;
       case "--host":
         options.host = value();
+        break;
+      case "--workspace":
+        options.workspace = value();
         break;
       case "--debug":
         options.debug = true;
@@ -100,7 +110,7 @@ export async function main(options: MainOptions): Promise<number> {
       return 0;
     }
     if (cli.version) {
-      process.stdout.write(`paseo-acp-bridge ${BRIDGE_VERSION}\n`);
+      process.stdout.write(`paseo-acp-bridge ${BRIDGE_VERSION} (@getpaseo/client ${CLIENT_VERSION})\n`);
       return 0;
     }
     target = selectTarget({ ...(cli.home !== undefined ? { home: cli.home } : {}), ...(cli.host !== undefined ? { host: cli.host } : {}) }, env);
