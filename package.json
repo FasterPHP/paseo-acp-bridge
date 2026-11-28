@@ -13,6 +13,7 @@
   "scripts": {
     "test": "bun scripts/test.ts",
     "test:paseo": "bun scripts/test.ts --paseo",
+    "install-cli": "bun scripts/install-cli.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
