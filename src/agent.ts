@@ -82,7 +82,7 @@ export function startBridge(options: BridgeOptions): Bridge {
     daemon,
     connection: () => {
       const live = daemon.connection;
-      if (live === null || daemon.status !== "connected") throw daemon.unreachableError();
+      if (live === null || daemon.status !== "connected") throw daemon.connectionError();
       return live;
     },
     defaultProvider: options.defaultProvider,
@@ -102,6 +102,8 @@ export function startBridge(options: BridgeOptions): Bridge {
       log.log(`${method} refused: daemon unreachable`);
       throw error;
     });
+    // A connection given up on was replaced: the open sessions are bound to the new one first.
+    await handler.rebindSessions?.(context);
     return run();
   };
 
@@ -123,7 +125,7 @@ export function startBridge(options: BridgeOptions): Bridge {
     newSession: (params) => needsDaemon("session/new", () => handler.newSession(params, context)),
     loadSession: (params) => needsDaemon("session/load", () => handler.loadSession(params, context)),
     resumeSession: (params) => needsDaemon("session/resume", () => handler.resumeSession(params, context)),
-    prompt: (params) => handler.prompt(params, context),
+    prompt: (params) => needsDaemon("session/prompt", () => handler.prompt(params, context)),
     cancel: (params) => handler.cancel(params, context),
     extMethod: async (method, _params) => {
       throw RequestError.methodNotFound(method);
@@ -139,6 +141,8 @@ export function startBridge(options: BridgeOptions): Bridge {
     // Before `initialize` the client cannot know what the notification is about; the state is in
     // `_meta.paseo.daemon` once it asks.
     if (!initialised) return;
+    // Given up: the open prompts fail with the credentials error before the client is told.
+    if (notice.state === "disconnected") handler.givenUp?.(daemon.authFailedError(), context);
     void context.notify(CONNECTION_NOTIFICATION, { ...notice });
   });
 

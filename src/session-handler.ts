@@ -220,6 +220,24 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       await sessions.get(params.sessionId)?.cancel();
     },
 
+    givenUp(error, context) {
+      for (const session of sessions.values()) session.connectionGivenUp(error);
+      context.log.log("connection given up", { sessions: sessions.size });
+    },
+
+    async rebindSessions(context) {
+      const stale = [...sessions.values()].filter((session) => session.stale);
+      if (stale.length === 0) return;
+      const connection = context.connection();
+      for (const session of stale) {
+        try {
+          await session.rebind(connection.api.agents.ref(session.sessionId));
+        } catch (error) {
+          context.log.log("session not bound again", { sessionId: session.sessionId, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    },
+
     async detach() {
       for (const session of sessions.values()) session.close();
       sessions.clear();

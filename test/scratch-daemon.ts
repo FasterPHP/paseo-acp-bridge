@@ -74,6 +74,8 @@ export interface StartOptions {
   providers?: Record<string, ProviderEntry>;
   /** Arguments added to the `fake` provider's command (for example `--sessions <file>`). */
   fakeArgs?: string[];
+  /** A bcrypt hash for `daemon.auth.password`: the daemon then wants that password (the home's local credential still works). */
+  passwordHash?: string;
   /** Seconds `paseo daemon start` may wait (default 60). */
   timeoutSeconds?: number;
   /** The environment the CLI runs with (default `process.env`). */
@@ -177,9 +179,9 @@ export function readPidFile(home: string): PaseoPidFile | undefined {
   }
 }
 
-export function scratchConfig(port: number, providers: Record<string, ProviderEntry>): Record<string, unknown> {
+export function scratchConfig(port: number, providers: Record<string, ProviderEntry>, passwordHash?: string): Record<string, unknown> {
   return {
-    daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
+    daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false }, ...(passwordHash === undefined ? {} : { auth: { password: passwordHash } }) },
     agents: { resumeOnStartup: false, providers },
   };
 }
@@ -241,7 +243,7 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
     fake: { extends: "acp", label: "Fake", command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", fakeLog, ...(options.fakeArgs ?? [])] },
     ...options.providers,
   };
-  writeFileSync(join(home, "config.json"), `${JSON.stringify(scratchConfig(port, providers), null, 2)}\n`);
+  writeFileSync(join(home, "config.json"), `${JSON.stringify(scratchConfig(port, providers, options.passwordHash), null, 2)}\n`);
   const runEnv = cliEnv(home, env);
   const timeoutSeconds = options.timeoutSeconds ?? 60;
   let pid: number | undefined;

@@ -52,6 +52,10 @@ export interface SessionHandler {
   resumeSession(params: ResumeSessionRequest, context: BridgeContext): Promise<ResumeSessionResponse>;
   prompt(params: PromptRequest, context: BridgeContext): Promise<PromptResponse>;
   cancel(params: CancelNotification, context: BridgeContext): Promise<void>;
+  /** The daemon connection was given up on (credentials refused): fail every open prompt with `error` and forget the dead handles. */
+  givenUp?(error: RequestError, context: BridgeContext): void;
+  /** Called after a daemon-needing method has its live connection: binds the sessions of a given-up connection to it. */
+  rebindSessions?(context: BridgeContext): Promise<void>;
   /** The client left (stdin closed): release subscriptions and leave every agent as it is. */
   detach?(context: BridgeContext): Promise<void>;
 }

@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { bridgeError } from "./errors.ts";
 import { DebugLog } from "./log.ts";
-import { connect as adapterConnect, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
+import { connect as adapterConnect, PaseoConnectError, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
 import { describeTarget, resolveCredentials, targetEndpoint, type Target } from "./target.ts";
 
 type Env = Record<string, string | undefined>;
@@ -99,6 +99,10 @@ export class Daemon {
   private lastServerId: string | undefined;
   private detecting: Promise<boolean> | undefined;
   private probing: Promise<boolean> | undefined;
+  /** The last connection attempt, or the connection itself, was refused over its credentials. */
+  private authFailed = false;
+  /** A connection was given up on and not yet replaced (the next adoption says `connected` again). */
+  private givenUp = false;
   private closed = false;
   private readonly listeners = new Set<(notice: ConnectionNotice) => void>();
 
@@ -164,17 +168,21 @@ export class Daemon {
         await connection.close().catch(() => undefined);
         return true;
       }
+      this.authFailed = false;
       this.adopt(connection);
       this.log.log("connected", { target: where, ms: Date.now() - started, serverId: connection.serverId() });
       return true;
     } catch (error) {
       this.statusValue = "unreachable";
+      this.authFailed = error instanceof PaseoConnectError && error.authFailure;
       this.log.log("unreachable", { target: where, ms: Date.now() - started, reason: error instanceof Error ? error.message : String(error) });
       return false;
     }
   }
 
   private adopt(connection: PaseoConnection): void {
+    const replacing = this.givenUp;
+    this.givenUp = false;
     this.current = connection;
     this.statusValue = "connected";
     this.lastServerId = connection.serverId() ?? this.lastServerId;
@@ -193,10 +201,14 @@ export class Daemon {
       } else {
         // Given up (disposed, or a failure the SDK does not retry, such as a refused password).
         this.statusValue = "unreachable";
+        this.authFailed = true;
+        this.givenUp = true;
         this.drop(connection);
       }
       this.emit({ state: mapped, target: describeTarget(this.target) });
     });
+    // A connection replacing one that was given up: tell the client it is back.
+    if (replacing) this.emit({ state: "connected", target: describeTarget(this.target) });
   }
 
   private drop(connection: PaseoConnection): void {
@@ -233,6 +245,7 @@ export class Daemon {
       if (!accepting) throw this.unreachableError(false);
     }
     if (this.current !== null && this.statusValue === "connected") return this.current;
+    if (this.current === null && this.authFailed) throw this.authFailedError();
     throw this.unreachableError();
   }
 
@@ -264,6 +277,17 @@ export class Daemon {
       this.log.log("probe: nothing accepts", { target: describeTarget(this.target), reason: error instanceof Error ? error.message : String(error) });
       return false;
     }
+  }
+
+  /** `daemon_auth_failed`: the daemon is there and refuses the bridge's credentials. */
+  authFailedError() {
+    const where = describeTarget(this.target);
+    return bridgeError("daemon_auth_failed", `Paseo refused the bridge's credentials (${where}); check PASEO_PASSWORD or the home's local-credential`, where);
+  }
+
+  /** The error for a call that finds no live connection: the credentials were refused, or the daemon is unreachable. */
+  connectionError() {
+    return this.current === null && this.authFailed ? this.authFailedError() : this.unreachableError();
   }
 
   /** `daemon_unreachable`; while the SDK reconnects (and `reconnecting` allows) it says the connection is lost. */

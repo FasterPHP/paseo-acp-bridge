@@ -130,7 +130,8 @@ export interface BridgedSessionOptions {
 
 export class BridgedSession {
   readonly sessionId: string;
-  readonly handle: PaseoAgentHandle;
+  /** The agent's handle on the live connection (replaced by `rebind` after a given-up connection). */
+  handle: PaseoAgentHandle;
   readonly mapper: TimelineMapper;
   /** The `(epoch, seq)` positions already sent (where a gap recovery starts from). */
   cursor: TimelineCursor = new TimelineCursor();
@@ -165,6 +166,38 @@ export class BridgedSession {
     this.pageLimit = options.pageLimit ?? 200;
     this.sendDelayMs = options.sendDelayMs ?? 0;
     this.mapper = new TimelineMapper({ sessionId: options.agentId });
+  }
+
+  /** The connection was given up on: this session's handle and subscription are dead until `rebind`. */
+  stale = false;
+
+  /**
+   * The daemon connection was given up on: the open prompt fails with `error`, the dead
+   * subscription is dropped, and the session waits for `rebind` on the next connection.
+   */
+  connectionGivenUp(error: RequestError): void {
+    if (this.closed) return;
+    this.stale = true;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.buffered = null;
+    const prompt = this.prompt;
+    if (prompt !== null) {
+      this.prompt = null;
+      this.mapper.abandonOwnMessage(prompt.clientMessageId);
+      prompt.reject(error);
+    }
+  }
+
+  /** Binds the session to a handle of the new connection: subscribes, then recovers what was missed like after a reconnect. */
+  async rebind(handle: PaseoAgentHandle): Promise<void> {
+    if (this.closed) return;
+    this.handle = handle;
+    this.stale = false;
+    await this.enqueue(async () => {
+      await this.subscribe();
+      await this.recover({ hold: true, settle: true });
+    });
   }
 
   /** Whether a prompt of this bridge is waiting for its turn to end. */

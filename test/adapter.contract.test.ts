@@ -42,6 +42,8 @@ describe("adapter contract", () => {
       expect(typeof (client as unknown as Record<string, unknown>)[name]).toBe("function");
     }
     expect(client.getConnectionState()).toEqual({ status: "idle" });
+    // The adapter reads why a first connection failed (a refused password) from this getter.
+    expect(client.authFailureReason).toBeNull();
   });
 
   test("a wrapped connection has the public API and the internal calls", () => {

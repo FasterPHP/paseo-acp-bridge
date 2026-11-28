@@ -113,6 +113,12 @@ export function createDaemonClient(options: PaseoConnectOptions): DaemonClient {
 /** The first connection to a daemon failed: refused, timed out or rejected. */
 export class PaseoConnectError extends Error {
   override readonly name = "PaseoConnectError";
+  /** The daemon refused the credentials (a missing or wrong password), which retrying does not mend. */
+  readonly authFailure: boolean;
+  constructor(message: string, options: { readonly authFailure?: boolean } = {}) {
+    super(message);
+    this.authFailure = options.authFailure === true;
+  }
 }
 
 /**
@@ -136,7 +142,9 @@ export async function connect(options: PaseoConnectOptions): Promise<PaseoConnec
       client.connect().then(resolve, (error: unknown) => reject(new PaseoConnectError(error instanceof Error ? error.message : String(error))));
     });
   } catch (error) {
+    const authFailure = client.authFailureReason !== null;
     await client.close().catch(() => undefined);
+    if (authFailure && error instanceof PaseoConnectError && !error.authFailure) throw new PaseoConnectError(error.message, { authFailure: true });
     throw error;
   } finally {
     unsubscribe?.();
