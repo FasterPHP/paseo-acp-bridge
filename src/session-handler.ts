@@ -188,7 +188,9 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const session = open(handle.id, context);
       const snapshot = await session.resume();
       const fallback = handle.current() ?? (await snapshotOf(connection, handle.id));
-      return { sessionId: handle.id, _meta: await opened(session, snapshot, fallback, connection) };
+      const meta = await opened(session, snapshot, fallback, connection);
+      session.releasePending();
+      return { sessionId: handle.id, _meta: meta };
     },
 
     async loadSession(params, context) {
@@ -198,7 +200,9 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const started = Date.now();
       const snapshot = await session.load();
       context.log.log("session/load", { sessionId: params.sessionId, ms: Date.now() - started });
-      return { _meta: await opened(session, snapshot, fallback, connection) };
+      const meta = await opened(session, snapshot, fallback, connection);
+      session.releasePending();
+      return { _meta: meta };
     },
 
     async resumeSession(params, context) {
@@ -206,7 +210,9 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const fallback = await snapshotOf(connection, params.sessionId);
       const session = open(params.sessionId, context);
       const snapshot = await session.resume();
-      return { _meta: await opened(session, snapshot, fallback, connection) };
+      const meta = await opened(session, snapshot, fallback, connection);
+      session.releasePending();
+      return { _meta: meta };
     },
 
     async prompt(params, context) {
