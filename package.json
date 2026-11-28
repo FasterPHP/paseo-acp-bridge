@@ -8,7 +8,8 @@
     "paseo-acp-bridge": "./bin/paseo-acp-bridge"
   },
   "engines": {
-    "bun": ">=1.3.14"
+    "bun": ">=1.3.14",
+    "node": ">=24.2"
   },
   "scripts": {
     "test": "bun scripts/test.ts",

@@ -1,11 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (unreleased)
 
-- The `import` subcommand and `_paseo/import` (extension `import`): an open-session check, then Paseo imports the session; errors `session_open`, `already_imported` and `import_failed`.
+First version. An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions, built and checked against Paseo 0.18.1 (`@getpaseo/client` 0.18.1, pinned exactly).
 
-- Error data is only `{ paseo: { error, target? } }`; every detail is in the message. `session/cancel` cancels any running turn. While the SDK reconnects, a call detects the daemon again and says it is not running when nothing accepts.
+### Install and command line
 
-- First skeleton: the repository, its test infrastructure (a scratch Paseo daemon helper, a fake ACP provider, an ACP test client, a second Paseo client script and a cuttable TCP proxy) and the Paseo adapter.
-- The daemon target (the CLI's precedence, the endpoint from `paseo.pid`, credentials), detection by connecting, `initialize` with honest capabilities and `_meta.paseo`, the `daemon_unreachable` error, the start command named for the user (`systemctl --user start paseo.service` for the default home with its user unit, else `paseo daemon start --home <home>`; the bridge never runs it) and `_paseo/connection`.
-- The session methods: `session/list` with `_meta.paseo` per session, `session/new` with the default provider, `session/load` with complete backfill, `session/resume`, `session/prompt` answered on its own turn's end and refused with `turn_running` while another client's turn runs, `session/cancel`, and detach when the client leaves; the timeline mapping and `_paseo/turn`; permissions with Paseo's action IDs, the first answer winning, and withdrawal by `_paseo/permission_resolved` then `$/cancel_request`.
+- `bun run install-cli` writes a `paseo-acp-bridge` command (default `~/.local/bin`, or `--dir`) that runs the checkout's launcher, so updating the checkout needs no reinstall; `--force` and `--uninstall`.
+- `--version` prints the bridge and client versions, `--help` lists the options and the `import` subcommand, both without connecting to a daemon. Options: `--provider`, `--home`, `--host`, `--workspace`, `--debug`.
+- Bun is the runtime; Node 24.2 or later can run `src/main.ts` from source as a best effort.
+
+### The daemon
+
+- The daemon target follows the Paseo CLI (`--home`, `--host`, `PASEO_HOME`, `PASEO_HOST`, else `~/.paseo`), the endpoint comes from `paseo.pid`, and credentials from `PASEO_PASSWORD`, the host URI or the home's local credential.
+- The bridge never starts Paseo. Detection is by connecting, and repeats on every request that needs the daemon, also while the SDK reconnects. `initialize` carries the daemon's state and, for a home target, `startCommand`; the `daemon_unreachable` message names the same command.
+- `_paseo/connection` reports `reconnecting`, `connected` and `disconnected`. When the SDK gives up after a refused password, open prompts fail with `daemon_auth_failed` and the next request connects afresh and binds the sessions again.
+- Errors carry only `{ paseo: { error, target? } }` as data, with every detail in the message.
+
+### Sessions
+
+- `session/list` (paged, filtered by `cwd` and provider), `session/load` with complete backfill, `session/resume`, `session/prompt` answered on its own turn's end and refused with `turn_running` while another client's turn runs, `session/cancel` for any running turn, and detach when the client leaves.
+- `session/new` creates the agent with the first prompt, so an abandoned session leaves nothing in Paseo.
+- Config options (model, mode, thought level, `auto_accept`) from the provider's discovery, offered only where settable, with `session/set_config_option`, `session/set_mode` and `config_option_update`; `available_commands_update`; `_paseo/providers/list`.
+- Gap recovery after a reconnect, `_paseo/timeline_reset` when the daemon's history was replaced or cannot be read, and `session_not_found` and `session_unreadable` with readable messages.
+- `_paseo/turn`, `_paseo/permission_resolved` and `_meta.paseo` on sessions, all optional for a client.
+
+### Permissions
+
+- Each Paseo request is issued once, with Paseo's own actions as options and the exact action ID sent back; first answer wins, the other client's request is withdrawn. An allow action Paseo marks as persistent is offered as `allow_always`; none is invented. Open requests are issued after a load or resume has answered.
+
+### Import
+
+- `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` and `_paseo/import`: an open-session check, then Paseo imports the session; errors `session_open`, `already_imported` and `import_failed`.
+
+<!-- TODO(workspaces): add the workspace entries (Workspace config option, --workspace, _paseo/workspaces/list, workspace_required and workspace_unavailable) once the workspaces change is merged. -->
