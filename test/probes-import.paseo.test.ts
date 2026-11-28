@@ -36,6 +36,8 @@ for (const close of [false, true]) {
     let store: string;
     let project: string;
     let directSession: string;
+    let secondSession: string;
+    let secondDir: string;
 
     const log = (): LogEvent[] =>
       existsSync(daemon.fakeLog)
@@ -69,6 +71,10 @@ for (const close of [false, true]) {
         await direct.initialize();
         directSession = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
         await direct.connection.prompt({ sessionId: directSession, prompt: [{ type: "text", text: "hello direct" }] });
+        secondDir = join(base, "second");
+        mkdirSync(secondDir);
+        secondSession = (await direct.connection.newSession({ cwd: secondDir, mcpServers: [] })).sessionId;
+        await direct.connection.prompt({ sessionId: secondSession, prompt: [{ type: "text", text: "second direct" }] });
       } finally {
         await direct.close();
       }
@@ -82,7 +88,10 @@ for (const close of [false, true]) {
     }, 60_000);
 
     test(`P6 the import starts one provider process, which loads the session and creates none (${variant})`, async () => {
-      expect(stored()).toEqual([{ id: directSession, updates: 2 }]);
+      expect(stored()).toEqual([
+        { id: directSession, updates: 2 },
+        { id: secondSession, updates: 2 },
+      ]);
       // Connecting starts no provider process.
       expect(log()).toEqual([]);
       const agent = await connection.importAgent({ provider: "fake", sessionId: directSession, cwd: project });
@@ -93,7 +102,7 @@ for (const close of [false, true]) {
       });
       expect(started).toHaveLength(1);
       expect(started[0]!.methods).toEqual(["initialize", "session/load"]);
-      expect(stored()).toEqual([{ id: directSession, updates: 2 }]);
+      expect(stored()).toHaveLength(2);
     }, 60_000);
 
     test(`P6 the first providers.snapshot() starts the catalogue probe, a session/new in the daemon's home directory (${variant})`, async () => {
@@ -111,8 +120,8 @@ for (const close of [false, true]) {
       // The probe's session stays in a persisting provider's store: Paseo only closes it, and only
       // when the provider advertises close.
       const sessions = stored();
-      expect(sessions).toHaveLength(2);
-      expect(sessions.filter((session) => session.id !== directSession)).toEqual([{ id: expect.any(String), updates: 0 }]);
+      expect(sessions).toHaveLength(3);
+      expect(sessions.filter((session) => session.id !== directSession && session.id !== secondSession)).toEqual([{ id: expect.any(String), updates: 0 }]);
       // Later discovery calls are answered from the catalogue.
       const after = log().length;
       await connection.api.providers.snapshot();
@@ -121,7 +130,7 @@ for (const close of [false, true]) {
       expect(processes(after)).toEqual([]);
     }, 60_000);
 
-    test(`P6 creating an agent in a directory starts a catalogue probe there beside the agent's own process (${variant})`, async () => {
+    test(`P6 creating an agent starts a probe session/new in its directory beside the agent's own process, every time (${variant})`, async () => {
       const dir = join(project, "new-dir");
       mkdirSync(dir);
       const from = log().length;
@@ -137,6 +146,34 @@ for (const close of [false, true]) {
       }
       if (close) await until(() => (processes(from).some((entry) => entry.methods.includes("session/close")) ? true : undefined));
       expect(processes(from).filter((entry) => entry.methods.includes("session/close"))).toHaveLength(close ? 1 : 0);
+
+      // A second agent in the same directory starts a probe again: every creation does.
+      const again = log().length;
+      await connection.api.agents.create({ cwd: dir, config: { provider: "fake/default" } });
+      const second = await until(() => {
+        const list = processes(again);
+        return list.length >= 2 && list.every((entry) => entry.methods.includes("session/new")) && (!close || list.some((entry) => entry.methods.includes("session/close"))) ? list : undefined;
+      });
+      expect(second).toHaveLength(2);
+      expect(second.map((entry) => entry.methods.includes("session/close")).filter(Boolean)).toHaveLength(close ? 1 : 0);
+    }, 60_000);
+
+    test(`P6 an import into a new directory once the catalogue exists (${variant})`, async () => {
+      const from = log().length;
+      const before = stored().length;
+      const agent = await connection.importAgent({ provider: "fake", sessionId: secondSession, cwd: secondDir });
+      expect(agent.title).toBe("second direct");
+      await until(() => (processes(from).some((entry) => entry.methods.includes("session/load")) ? true : undefined));
+      // A marker: a later agent elsewhere, so anything the import started has been logged by then.
+      const marker = join(project, "marker");
+      mkdirSync(marker);
+      await connection.api.agents.create({ cwd: marker, config: { provider: "fake/default" } });
+      await until(() => (log().slice(from).some((line) => line.event === "session/new" && line.data.cwd === marker) ? true : undefined));
+      const forImport = processes(from).filter((entry) => !log().some((line) => line.pid === entry.pid && line.event === "session/new" && line.data.cwd === marker));
+      expect(forImport).toHaveLength(1);
+      expect(forImport[0]!.methods).toEqual(["initialize", "session/load"]);
+      // The store grew by the marker's two sessions (its probe and its agent) only.
+      expect(stored().length).toBe(before + 2);
     }, 60_000);
   });
 }

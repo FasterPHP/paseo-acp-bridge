@@ -73,7 +73,7 @@ describe.skipIf(!gate.enabled)(`probes: workspaces${gate.enabled ? "" : ` (skipp
     expect(await agentsAt(missing)).toEqual([]);
   }, 30_000);
 
-  test.skipIf(isRoot)("P5 an unreadable directory: workspace open succeeds; agent creation fails at the provider's spawn and leaves a workspace", async () => {
+  test.skipIf(isRoot)("P5 an unreadable directory: workspace open succeeds; agent creation fails at the provider's spawn, leaving a workspace when created by cwd and none through the workspace", async () => {
     const locked = join(root, "locked");
     mkdirSync(locked);
     chmodSync(locked, 0o000);
@@ -87,6 +87,15 @@ describe.skipIf(!gate.enabled)(`probes: workspaces${gate.enabled ? "" : ` (skipp
       const left = await workspacesAt(locked);
       expect(left).toHaveLength(2);
       expect(left.map((workspace) => workspace.title ?? null).sort()).toEqual(["locked prompt", null].sort() as any);
+
+      // The same through the opened workspace: the same refusal, and no new workspace.
+      const opened = left.find((workspace) => (workspace.title ?? null) === null)!;
+      const inWorkspace = await outcome(other.api.workspaces.ref(opened.id).agents.create({ config: { provider: "fake/default" }, prompt: "locked again" }));
+      const after = await workspacesAt(locked);
+      expect(after).toHaveLength(2);
+      expect(after.find((workspace) => workspace.id === opened.id)!.title ?? null).toBeNull();
+      expect("rejected" in inWorkspace && inWorkspace.rejected).toMatch(/^Error: spawn \S+ EACCES$/);
+      expect(await agentsAt(locked)).toEqual([]);
     } finally {
       chmodSync(locked, 0o755);
     }
