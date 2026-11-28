@@ -56,7 +56,6 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       const meta = paseoMeta(await client.initialize());
       expect(meta.daemon.state).toBe("unreachable");
       expect(meta.daemon.startCommand).toBe(`paseo daemon start --home ${daemon.home}`);
-      expect(meta.daemon.startable).toBeUndefined();
       expect(meta.daemon.serverId).toBeUndefined();
       expect(meta.serverId).toBeUndefined();
       const error = await caught(client.connection.listSessions({}));

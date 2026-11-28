@@ -16,12 +16,6 @@ export function sanitiseLine(text: string, max = 300): string {
   return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
 }
 
-/** The last non-empty line of a program's output, sanitised. */
-export function lastLine(text: string, max = 300): string {
-  const lines = text.split(/\r?\n/).map((line) => sanitiseLine(line, max)).filter((line) => line !== "");
-  return lines.at(-1) ?? "";
-}
-
 // No TypeScript parameter properties in src/: the bridge also runs under Node's type stripping.
 export class DebugLog {
   readonly enabled: boolean;
