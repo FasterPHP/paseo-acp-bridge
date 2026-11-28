@@ -17,6 +17,7 @@ import { bridgeError } from "./errors.ts";
 import { DebugLog } from "./log.ts";
 import { connect as adapterConnect, PaseoConnectError, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
 import { describeTarget, resolveCredentials, targetEndpoint, type Target } from "./target.ts";
+import { isRemoteTarget } from "./workspaces.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -54,6 +55,8 @@ export interface DaemonInfo {
   /** The endpoint, or `home <path>` when none is published, or the host's description. */
   target: string;
   kind: "home" | "host";
+  /** Whether the target is on another machine (src/workspaces.ts): a new session then needs a workspace. */
+  remote: boolean;
   home?: string;
   /** The command the user can run to start the daemon (a home target only). The bridge never runs it. */
   startCommand?: string;
@@ -305,6 +308,7 @@ export class Daemon {
       state: connected ? "connected" : "unreachable",
       target: describeTarget(this.target),
       kind: this.target.kind,
+      remote: isRemoteTarget(this.target, this.env),
       ...(this.target.kind === "home" ? { home: this.target.home } : {}),
       ...(command ? { startCommand: command } : {}),
       ...(serverId ? { serverId } : {}),

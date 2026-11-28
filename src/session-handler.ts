@@ -16,7 +16,7 @@
 //   (an `agent_update` for an open session becomes `config_option_update`).
 // - Commands: after a creation, a load or resume and each turn the bridge asks `commands()` and
 //   sends `available_commands_update` when the list differs from the one it last sent.
-import { realpathSync } from "node:fs";
+import { accessSync, constants as fsConstants, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   RequestError,
@@ -47,6 +47,7 @@ import {
 import { bridgeError } from "./errors.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
+import { matchWorkspace, unknownWorkspaceMessage, workspaceAt, workspaceEntry, workspaceRequiredMessage, type WorkspaceEntry } from "./workspaces.ts";
 
 /** Agents per `agents.list` page when `PASEO_ACP_BRIDGE_PAGE_LIMIT` is not set, and the most daemon pages one `session/list` reads. */
 export const LIST_PAGE_LIMIT = 200;
@@ -153,13 +154,24 @@ export function decodeCursor(cursor: string | null | undefined): string | undefi
   throw RequestError.invalidParams({ cursor }, "the cursor is not one this bridge gave");
 }
 
-/** Where a pending session's agent is made: the client's directory (or, later, a chosen workspace). */
-type Placement = { readonly kind: "cwd"; readonly cwd: string } | { readonly kind: "workspace"; readonly workspaceId: string };
+/** Where a pending session's agent is made: the client's directory, or a chosen workspace. */
+type Placement = { readonly kind: "cwd"; readonly cwd: string } | { readonly kind: "workspace"; readonly workspace: WorkspaceEntry };
+
+export const WORKSPACES_CHANGED_NOTIFICATION = "_paseo/workspaces_changed";
 
 interface PendingSession {
   readonly sessionId: string;
   readonly provider: string;
-  readonly placement: Placement;
+  /** The client's `cwd` (the host's path on a local target). */
+  readonly cwd: string;
+  /** Whether the target is on this machine (a session without a workspace then uses `cwd`). */
+  readonly local: boolean;
+  /** The daemon's workspaces when the session was made, one per host path. */
+  readonly workspaces: readonly WorkspaceEntry[];
+  /** The chosen workspace's ID, or "" for none. */
+  workspace: string;
+  /** Why the first prompt must fail when no workspace is chosen (an unknown `--workspace`). */
+  cliProblem: string | null;
   readonly catalog: ProviderCatalog;
   values: ConfigValues;
   /** The options the client chose (only these are passed at creation, besides the model). */
@@ -178,18 +190,28 @@ interface OpenConfig {
   lastMode: string | null;
   /** The commands last sent (JSON). */
   lastCommands: string;
+  /** The session's workspace (reported, not settable). */
+  workspace: WorkspaceEntry | null;
 }
 
 /** Per daemon connection: discovery, workspace names, the agent watch. */
 interface ConnectionState {
   readonly catalogs: Map<string, Promise<ProviderCatalog>>;
-  readonly workspaceNames: Map<string, Promise<string | undefined>>;
+  readonly workspaceInfo: Map<string, Promise<WorkspaceEntry | undefined>>;
   watching: boolean;
+  /** Whether the daemon streams workspace changes to this connection, and whether the client has listed them. */
+  workspacesWatched: boolean;
+  workspacesListed: boolean;
+  /** The last change sent per workspace (JSON), so a repeated upsert is sent once. */
+  readonly workspaceChanges: Map<string, string>;
 }
 
 /** A failure of workspace open or agent creation, as the bridge's error. */
 export function creationError(error: unknown, where: string, target: string): RequestError {
-  const reason = message(error);
+  let reason = message(error);
+  // The provider's binary failed to start there: its path on the host is not the user's business.
+  const spawn = /^(?:Error: )?spawn \S+ (E[A-Z]+)$/.exec(reason);
+  if (spawn) reason = `the provider could not be started there (${spawn[1]})`;
   if (reason === "agent_id_conflict") {
     return bridgeError("already_imported", `Paseo at ${target} already has an agent with this session's ID; start a new session`, target);
   }
@@ -227,7 +249,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   function stateOf(connection: PaseoConnection): ConnectionState {
     let state = states.get(connection);
     if (state === undefined) {
-      state = { catalogs: new Map(), workspaceNames: new Map(), watching: false };
+      state = { catalogs: new Map(), workspaceInfo: new Map(), watching: false, workspacesWatched: false, workspacesListed: false, workspaceChanges: new Map() };
       states.set(connection, state);
     }
     return state;
@@ -279,22 +301,79 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     return catalog;
   }
 
-  function workspaceName(connection: PaseoConnection, workspaceId: string | null | undefined): Promise<string | undefined> {
+  function workspaceOf(connection: PaseoConnection, workspaceId: string | null | undefined): Promise<WorkspaceEntry | undefined> {
     if (!workspaceId) return Promise.resolve(undefined);
     const state = stateOf(connection);
-    let name = state.workspaceNames.get(workspaceId);
-    if (name === undefined) {
-      name = attempt(() => connection.api.workspaces.ref(workspaceId).refresh()).then((workspace) => workspace?.name ?? undefined);
-      state.workspaceNames.set(workspaceId, name);
+    let info = state.workspaceInfo.get(workspaceId);
+    if (info === undefined) {
+      info = attempt(() => connection.api.workspaces.ref(workspaceId).refresh()).then((workspace) => (workspace ? workspaceEntry(workspace) : undefined));
+      state.workspaceInfo.set(workspaceId, info);
     }
-    return name;
+    return info;
+  }
+
+  /** Every workspace the daemon has, page by page. */
+  async function allWorkspaces(connection: PaseoConnection): Promise<WorkspaceEntry[]> {
+    const out: WorkspaceEntry[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const result = await connection.api.workspaces.list({ sort: [{ key: "name", direction: "asc" }], page: { limit: 200, ...(cursor ? { cursor } : {}) } });
+      for (const workspace of result.entries) {
+        const entry = workspaceEntry(workspace);
+        out.push(entry);
+        stateOf(connection).workspaceInfo.set(entry.id, Promise.resolve(entry));
+      }
+      const next = (result.pageInfo as { hasMore?: boolean; nextCursor?: string | null }).nextCursor;
+      if (!(result.pageInfo as { hasMore?: boolean }).hasMore || !next) break;
+      cursor = next;
+    }
+    return out;
+  }
+
+  /** One entry per host path (the first by name), for the Workspace option. */
+  function onePerPath(workspaces: readonly WorkspaceEntry[]): WorkspaceEntry[] {
+    const seen = new Set<string>();
+    return workspaces.filter((workspace) => {
+      if (seen.has(workspace.path)) return false;
+      seen.add(workspace.path);
+      return true;
+    });
+  }
+
+  interface WorkspaceChoice {
+    readonly choices: readonly WorkspaceEntry[];
+    readonly selected: string;
+    /** The label of "no workspace" ("" as value), when it is a choice. */
+    readonly none?: string;
+  }
+
+  function workspaceOption(choice: WorkspaceChoice): SessionConfigOption {
+    return {
+      id: "workspace",
+      name: "Workspace",
+      type: "select",
+      currentValue: choice.selected,
+      options: [
+        ...(choice.none !== undefined ? [{ value: "", name: choice.none }] : []),
+        ...choice.choices.map((workspace) => ({ value: workspace.id, name: workspace.name, description: workspace.path })),
+      ],
+    };
+  }
+
+  function pendingWorkspace(entry: PendingSession): WorkspaceChoice {
+    return { choices: entry.workspaces, selected: entry.workspace, none: entry.local ? `This directory (${entry.cwd})` : "No workspace chosen" };
+  }
+
+  function openWorkspace(config: OpenConfig): WorkspaceChoice | null {
+    return config.workspace ? { choices: [config.workspace], selected: config.workspace.id } : null;
   }
 
   async function metaOf(connection: PaseoConnection, context: BridgeContext, agent: PaseoAgent): Promise<Record<string, unknown>> {
     const catalog = await catalogOf(connection, agent.provider, agent.cwd);
-    const workspace = agent.workspaceId ? { id: agent.workspaceId, name: await workspaceName(connection, agent.workspaceId) } : null;
+    const known = await workspaceOf(connection, agent.workspaceId);
+    const workspace = agent.workspaceId ? { id: agent.workspaceId, ...(known?.name ? { name: known.name } : {}) } : null;
     return sessionMeta(
-      { agentId: agent.id, provider: agent.provider, status: agent.status, model: agent.model ?? agent.runtimeInfo?.model ?? null, workspace: workspace?.name ? { id: workspace.id, name: workspace.name } : workspace },
+      { agentId: agent.id, provider: agent.provider, status: agent.status, model: agent.model ?? agent.runtimeInfo?.model ?? null, workspace },
       { serverId: connection.serverId(), host: host(context) },
       catalog.label,
     );
@@ -307,18 +386,24 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     } catch {
       serverId = null;
     }
-    return sessionMeta({ agentId: entry.sessionId, provider: entry.provider, status: "new", model: entry.values.model }, { serverId, host: host(context) }, entry.catalog.label);
+    const chosen = entry.workspaces.find((workspace) => workspace.id === entry.workspace);
+    return sessionMeta(
+      { agentId: entry.sessionId, provider: entry.provider, status: "new", model: entry.values.model, workspace: chosen ? { id: chosen.id, name: chosen.name } : null },
+      { serverId, host: host(context) },
+      entry.catalog.label,
+    );
   }
 
-  function optionsOf(context: BridgeContext, catalog: ProviderCatalog, values: ConfigValues): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
+  function optionsOf(context: BridgeContext, catalog: ProviderCatalog, values: ConfigValues, workspace: WorkspaceChoice | null): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
     const configOptions = buildConfigOptions(catalog, values, settability, build(context));
+    if (workspace !== null) configOptions.push(workspaceOption(workspace));
     const modes = buildModes(catalog, values, settability, build(context));
     return { configOptions, ...(modes ? { modes } : {}) };
   }
 
   /** Sends `config_option_update` (and `current_mode_update`) when an open session's list changed. */
   async function sendConfig(context: BridgeContext, sessionId: string, config: OpenConfig): Promise<void> {
-    const { configOptions, modes } = optionsOf(context, config.catalog, config.values);
+    const { configOptions, modes } = optionsOf(context, config.catalog, config.values, openWorkspace(config));
     const key = JSON.stringify(configOptions);
     if (key !== config.lastSent) {
       config.lastSent = key;
@@ -386,7 +471,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     setTimeout(() => void checkCommands(context, sessionId), 0);
   }
 
-  function open(agentId: string, context: BridgeContext, provider: string, catalog: ProviderCatalog, values: ConfigValues): BridgedSession {
+  function open(agentId: string, context: BridgeContext, provider: string, catalog: ProviderCatalog, values: ConfigValues, workspace: WorkspaceEntry | null): BridgedSession {
     sessions.get(agentId)?.close();
     const connection = context.connection();
     const session = new BridgedSession({
@@ -400,8 +485,11 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       target: () => host(context),
     });
     sessions.set(agentId, session);
-    const { configOptions, modes } = optionsOf(context, catalog, values);
-    configs.set(agentId, { provider, catalog, values, lastSent: JSON.stringify(configOptions), lastMode: modes?.currentModeId ?? null, lastCommands: "[]" });
+    const config: OpenConfig = { provider, catalog, values, lastSent: "", lastMode: null, lastCommands: "[]", workspace };
+    const { configOptions, modes } = optionsOf(context, catalog, values, openWorkspace(config));
+    config.lastSent = JSON.stringify(configOptions);
+    config.lastMode = modes?.currentModeId ?? null;
+    configs.set(agentId, config);
     watchAgents(connection, context);
     return session;
   }
@@ -433,7 +521,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const fallback = await snapshotOf(connection, context, sessionId);
     const catalog = await catalogOf(connection, fallback.provider, fallback.cwd);
     settability.observe(fallback.provider, catalog, fallback);
-    const session = open(sessionId, context, fallback.provider, catalog, valuesOf(fallback));
+    const session = open(sessionId, context, fallback.provider, catalog, valuesOf(fallback), (await workspaceOf(connection, fallback.workspaceId)) ?? null);
     const started = Date.now();
     let snapshot: PaseoAgent | null;
     try {
@@ -450,7 +538,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const agent = snapshot ?? fallback;
     const config = configs.get(sessionId)!;
     config.values = valuesOf(agent);
-    const { configOptions, modes } = optionsOf(context, catalog, config.values);
+    const { configOptions, modes } = optionsOf(context, catalog, config.values, openWorkspace(config));
     config.lastSent = JSON.stringify(configOptions);
     config.lastMode = modes?.currentModeId ?? null;
     const meta = await metaOf(connection, context, agent);
@@ -460,12 +548,33 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     return { configOptions, ...(modes ? { modes } : {}), _meta: meta };
   }
 
+  /**
+   * Where a pending session's agent goes: the chosen workspace, else (local target) the client's
+   * directory, which the bridge checks it may read first, since Paseo opens a workspace for an
+   * unreadable directory and only fails at the provider's start (probe P5). Throws the reason when
+   * there is nowhere.
+   */
+  function placementOf(entry: PendingSession, target: string): Placement {
+    const chosen = entry.workspaces.find((workspace) => workspace.id === entry.workspace);
+    if (chosen !== undefined) return { kind: "workspace", workspace: chosen };
+    if (entry.cliProblem !== null) throw bridgeError("workspace_unavailable", entry.cliProblem, target);
+    if (!entry.local) throw bridgeError("workspace_required", workspaceRequiredMessage(target), target);
+    try {
+      accessSync(entry.cwd, fsConstants.R_OK | fsConstants.X_OK);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "EACCES" || code === "EPERM") throw bridgeError("workspace_unavailable", `Paseo at ${target} cannot open ${entry.cwd}: permission denied`, target);
+    }
+    return { kind: "cwd", cwd: entry.cwd };
+  }
+
   /** The first prompt of a pending session: create the agent with it. */
   async function createWithPrompt(entry: PendingSession, text: string, context: BridgeContext) {
     const connection = context.connection();
     const target = host(context);
+    const placement = placementOf(entry, target);
     entry.creating = true;
-    const session = open(entry.sessionId, context, entry.provider, entry.catalog, entry.values);
+    const session = open(entry.sessionId, context, entry.provider, entry.catalog, entry.values, placement.kind === "workspace" ? placement.workspace : null);
     const values = entry.values;
     const thinkingKnown = settability.get(entry.provider, "thought_level", values.model);
     const config = {
@@ -477,10 +586,10 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     let answered: Promise<PromptResponse>;
     try {
       ({ answered } = await session.sendCreating(async (clientMessageId) => {
-        const where = entry.placement.kind === "cwd" ? entry.placement.cwd : `the workspace ${entry.placement.workspaceId}`;
+        const where = placement.kind === "cwd" ? placement.cwd : `${placement.workspace.path} (the workspace ${placement.workspace.name})`;
         let workspace;
         try {
-          workspace = entry.placement.kind === "cwd" ? await connection.api.workspaces.open({ cwd: entry.placement.cwd }) : connection.api.workspaces.ref(entry.placement.workspaceId);
+          workspace = placement.kind === "cwd" ? await connection.api.workspaces.open({ cwd: placement.cwd }) : connection.api.workspaces.ref(placement.workspace.id);
         } catch (error) {
           throw creationError(error, where, target);
         }
@@ -512,6 +621,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const config = configs.get(sessionId);
       if (agent && config) {
         settability.observe(entry.provider, entry.catalog, agent);
+        config.workspace = (await workspaceOf(connection, agent.workspaceId)) ?? config.workspace;
         if (!entry.chosen.has("mode") && agent.currentModeId) learntModes.set(entry.provider, agent.currentModeId);
         const model = agent.model ?? entry.values.model;
         if (entry.chosen.has("thought_level") && entry.values.thinking !== null && settability.get(entry.provider, "thought_level", model) === undefined) {
@@ -534,6 +644,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   }
 
   async function setOption(sessionId: string, optionId: string, value: string | boolean, context: BridgeContext): Promise<SessionConfigOption[]> {
+    if (optionId === "workspace") return setWorkspace(sessionId, String(value), context);
     if (!(CONFIG_OPTION_IDS as readonly string[]).includes(optionId)) throw RequestError.invalidParams({ configId: optionId }, `no config option ${optionId}`);
     const option = optionId as ConfigOptionId;
     const entry = pending.get(sessionId);
@@ -545,7 +656,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
         throw bridgeError("config_rejected", message(error), host(context));
       }
       entry.chosen.add(option);
-      return optionsOf(context, entry.catalog, entry.values).configOptions;
+      return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)).configOptions;
     }
     const config = configs.get(sessionId);
     if (config === undefined || !sessions.has(sessionId)) {
@@ -585,20 +696,83 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     }
     if (option !== "auto_accept") settability.set(config.provider, option, option === "thought_level" ? model : null, true);
     config.values = values;
-    const { configOptions, modes } = optionsOf(context, config.catalog, values);
+    const { configOptions, modes } = optionsOf(context, config.catalog, values, openWorkspace(config));
     config.lastSent = JSON.stringify(configOptions);
     if (option === "mode" && modes) config.lastMode = modes.currentModeId;
     else await sendConfig(context, sessionId, config).catch(() => undefined);
     return configOptions;
   }
 
+  /** The Workspace option: settable until the first prompt, then only reported. */
+  function setWorkspace(sessionId: string, value: string, context: BridgeContext): SessionConfigOption[] {
+    const target = host(context);
+    const entry = pending.get(sessionId);
+    if (entry !== undefined && !entry.creating) {
+      if (value !== "" && !entry.workspaces.some((workspace) => workspace.id === value)) {
+        throw bridgeError("config_rejected", `${value} is not one of the workspaces of Paseo at ${target}`, target);
+      }
+      entry.workspace = value;
+      entry.cliProblem = null;
+      return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)).configOptions;
+    }
+    if (configs.has(sessionId) && sessions.has(sessionId)) {
+      throw bridgeError("config_rejected", "a session's workspace cannot be changed after its first prompt", target);
+    }
+    throw RequestError.invalidParams({ sessionId }, "the session is not open on this connection: load, resume or create it first");
+  }
+
+  /** Sends `_paseo/workspaces_changed` for a daemon change, once per distinct change, to a client that has listed. */
+  function onWorkspaceUpdate(connection: PaseoConnection, update: { kind?: string; workspace?: Parameters<typeof workspaceEntry>[0]; id?: string }): void {
+    const context = lastContext;
+    const state = stateOf(connection);
+    if (context === undefined || !state.workspacesListed) return;
+    let params: Record<string, unknown>;
+    let id: string;
+    if (update.kind === "upsert" && update.workspace) {
+      const entry = workspaceEntry(update.workspace);
+      state.workspaceInfo.set(entry.id, Promise.resolve(entry));
+      params = { kind: "upsert", workspace: entry };
+      id = entry.id;
+    } else if (update.kind === "remove" && typeof update.id === "string") {
+      state.workspaceInfo.delete(update.id);
+      params = { kind: "remove", id: update.id };
+      id = update.id;
+    } else {
+      return;
+    }
+    const key = JSON.stringify(params);
+    if (state.workspaceChanges.get(id) === key) return;
+    state.workspaceChanges.set(id, key);
+    void context.notify(WORKSPACES_CHANGED_NOTIFICATION, params);
+  }
+
   return {
     sessions,
+
+    async listWorkspaces(context) {
+      lastContext = context;
+      const connection = context.connection();
+      const state = stateOf(connection);
+      if (!state.workspacesWatched) {
+        // The daemon streams workspace changes only to a subscribed list.
+        connection.api.workspaces.subscribe((update) => onWorkspaceUpdate(connection, update as never));
+        await connection.api.workspaces.list({ subscribe: {}, page: { limit: 1 } });
+        state.workspacesWatched = true;
+      }
+      const workspaces = await allWorkspaces(connection);
+      for (const workspace of workspaces) state.workspaceChanges.set(workspace.id, JSON.stringify({ kind: "upsert", workspace }));
+      state.workspacesListed = true;
+      return { workspaces };
+    },
 
     async listSessions(params, context): Promise<ListSessionsResponse> {
       lastContext = context;
       const connection = context.connection();
-      const wanted = params.cwd ? samePath(params.cwd) : undefined;
+      const remote = context.daemon.info().remote;
+      // On a remote target a client path means nothing: the chosen workspace (`--workspace`) filters instead.
+      let inWorkspace: WorkspaceEntry | undefined;
+      if (remote && context.workspace !== undefined) inWorkspace = matchWorkspace(await allWorkspaces(connection), context.workspace);
+      const wanted = params.cwd && !remote ? samePath(params.cwd) : undefined;
       const provider = metaProvider(params._meta);
       let cursor = decodeCursor(params.cursor);
       const agents: PaseoAgent[] = [];
@@ -614,6 +788,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
           if (agent.archivedAt) continue;
           if (provider !== undefined && agent.provider !== provider) continue;
           if (wanted !== undefined && samePath(agent.cwd) !== wanted) continue;
+          if (inWorkspace !== undefined && agent.workspaceId !== inWorkspace.id && agent.cwd !== inWorkspace.path) continue;
           agents.push(agent);
         }
         next = result.pageInfo.hasMore && result.pageInfo.nextCursor ? result.pageInfo.nextCursor : undefined;
@@ -646,23 +821,30 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
         chosen.add("model");
       }
       const sessionId = crypto.randomUUID().toLowerCase();
-      const entry: PendingSession = { sessionId, provider, placement: { kind: "cwd", cwd: params.cwd }, catalog, values, chosen, creating: false };
+      const local = !context.daemon.info().remote;
+      const workspaces = onePerPath((await attempt(() => allWorkspaces(connection))) ?? []);
+      // The workspace of the client's directory, else `--workspace`'s, else none.
+      const atCwd = workspaceAt(workspaces, params.cwd);
+      const named = context.workspace !== undefined ? matchWorkspace(workspaces, context.workspace) : undefined;
+      const selected = atCwd ?? named;
+      const cliProblem = selected === undefined && context.workspace !== undefined ? unknownWorkspaceMessage(host(context), context.workspace, workspaces) : null;
+      const entry: PendingSession = { sessionId, provider, cwd: params.cwd, local, workspaces, workspace: selected?.id ?? "", cliProblem, catalog, values, chosen, creating: false };
       pending.set(sessionId, entry);
-      context.log.log("session/new", { sessionId, provider, pending: true });
-      return { sessionId, ...optionsOf(context, catalog, values), _meta: pendingMeta(context, entry) };
+      context.log.log("session/new", { sessionId, provider, pending: true, workspace: selected?.id ?? null });
+      return { sessionId, ...optionsOf(context, catalog, values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
     },
 
     async loadSession(params, context) {
       lastContext = context;
       const entry = pending.get(params.sessionId);
-      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values), _meta: pendingMeta(context, entry) };
+      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
       return openExisting(params.sessionId, context, "load");
     },
 
     async resumeSession(params, context) {
       lastContext = context;
       const entry = pending.get(params.sessionId);
-      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values), _meta: pendingMeta(context, entry) };
+      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
       return openExisting(params.sessionId, context, "resume");
     },
 

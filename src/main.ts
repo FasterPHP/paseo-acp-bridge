@@ -143,6 +143,7 @@ export async function main(options: MainOptions): Promise<number> {
     daemon,
     handler: options.handler ?? createSessionHandler(),
     ...(cli.provider !== undefined ? { defaultProvider: cli.provider } : {}),
+    ...(cli.workspace !== undefined ? { workspace: cli.workspace } : {}),
     log,
     detection,
   });

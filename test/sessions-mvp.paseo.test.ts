@@ -193,7 +193,8 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const plain = await client.connection.newSession({ cwd: dir("plain"), mcpServers: [], _meta: { paseo: { provider: "fakeplain" } } });
       expect(option(plain.configOptions, "mode")).toBeUndefined();
       expect(plain.modes ?? null).toBeNull();
-      expect(plain.configOptions ?? []).toEqual([]);
+      // Nothing but the session's workspace (the bridge's own option).
+      expect((plain.configOptions ?? []).map((o) => o.id)).toEqual(["workspace"]);
 
       // fakel lists fake-deep's reasoning efforts, but Paseo has no route to set them. Before anything
       // is known the option is offered; a level chosen before the first prompt is checked after the

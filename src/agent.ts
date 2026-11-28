@@ -21,7 +21,7 @@ import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "import"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
@@ -29,12 +29,15 @@ export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: B
 export const IMPORT_METHOD = "_paseo/import";
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
 export const PROVIDERS_LIST_METHOD = "_paseo/providers/list";
+export const WORKSPACES_LIST_METHOD = "_paseo/workspaces/list";
 
 export interface BridgeOptions {
   readonly stream: Stream;
   readonly daemon: Daemon;
   readonly handler: SessionHandler;
   readonly defaultProvider?: string;
+  /** `--workspace`: the workspace for every new session (by name, then host path). */
+  readonly workspace?: string;
   readonly log?: DebugLog;
   /** Resolves when detection, started at start-up, is done; `initialize` waits for it. */
   readonly detection?: Promise<void>;
@@ -90,6 +93,7 @@ export function startBridge(options: BridgeOptions): Bridge {
       return live;
     },
     defaultProvider: options.defaultProvider,
+    workspace: options.workspace,
     clientCapabilities: () => clientCapabilities,
     notify: async (method, params) => {
       try {
@@ -135,6 +139,7 @@ export function startBridge(options: BridgeOptions): Bridge {
     setSessionMode: (params) => needsDaemon("session/set_mode", () => (handler.setMode ? handler.setMode(params, context) : Promise.reject(RequestError.methodNotFound("session/set_mode")))),
     extMethod: async (method, params) => {
       if (method === PROVIDERS_LIST_METHOD && handler.listProviders) return needsDaemon(method, () => handler.listProviders!(context));
+      if (method === WORKSPACES_LIST_METHOD && handler.listWorkspaces) return needsDaemon(method, () => handler.listWorkspaces!(context));
       if (method === IMPORT_METHOD) {
         const { provider, sessionId, cwd } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown };
         if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {

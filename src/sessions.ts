@@ -41,6 +41,8 @@ export interface BridgeContext {
   connection(): PaseoConnection;
   /** The provider for `session/new` when the request names none (`--provider`). */
   readonly defaultProvider: string | undefined;
+  /** `--workspace`: the workspace for every new session on this connection, by name then host path. */
+  readonly workspace: string | undefined;
   /** What the client advertised in `initialize` (undefined before it). */
   clientCapabilities(): ClientCapabilities | undefined;
   /** Sends a `_paseo/*` (or other extension) notification; errors are logged, never thrown. */
@@ -62,6 +64,8 @@ export interface SessionHandler {
   setMode?(params: SetSessionModeRequest, context: BridgeContext): Promise<SetSessionModeResponse>;
   /** `_paseo/providers/list`. */
   listProviders?(context: BridgeContext): Promise<Record<string, unknown>>;
+  /** `_paseo/workspaces/list`; later changes go to the client as `_paseo/workspaces_changed`. */
+  listWorkspaces?(context: BridgeContext): Promise<Record<string, unknown>>;
   /** The daemon connection was given up on (credentials refused): fail every open prompt with `error` and forget the dead handles. */
   givenUp?(error: RequestError, context: BridgeContext): void;
   /** Called after a daemon-needing method has its live connection: binds the sessions of a given-up connection to it. */

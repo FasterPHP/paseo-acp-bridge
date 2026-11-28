@@ -1,0 +1,104 @@
+// Workspaces (phase 2b D6): whether the target is local or remote, the daemon's workspaces as the
+// bridge gives them to clients, and the choice of a workspace by name or host path.
+//
+// - Local: a home target, or a host whose address is loopback (`localhost`, `127.0.0.0/8`, `::1`)
+//   or a Unix socket or Windows pipe. A new session then uses the client's `cwd` unchanged unless a
+//   workspace is chosen. Anything else (another machine's address, SSH) is remote: a new session
+//   needs a workspace. Paths are never translated; they are the daemon host's.
+// - A workspace's host path is its `workspaceDirectory` (probe P5: also `projectRootPath` in every
+//   case observed, including a subdirectory of a git repository), falling back to
+//   `projectRootPath` when the daemon leaves the first out.
+import type { PaseoWorkspace } from "@getpaseo/client";
+import { parseHost } from "./paseo-adapter.ts";
+import type { Target } from "./target.ts";
+
+type Env = Record<string, string | undefined>;
+
+/** A test hook: `1` makes any target remote, so the remote rules can be tested against a scratch daemon. */
+export const TEST_REMOTE_ENV = "PASEO_ACP_BRIDGE_TEST_REMOTE";
+
+function loopbackHost(host: string): boolean {
+  const bare = host.replace(/^\[(.*)\]$/, "$1").toLowerCase();
+  if (bare === "localhost" || bare === "::1" || bare === "0:0:0:0:0:0:0:1") return true;
+  return /^127(\.\d{1,3}){3}$/.test(bare);
+}
+
+/** Whether an endpoint as written (`host:port`, `tcp://...`, `unix://...`, a path) is on this machine. */
+export function localEndpoint(endpoint: string): boolean {
+  const text = endpoint.trim();
+  if (text.startsWith("unix://") || text.startsWith("pipe://") || text.startsWith("/") || text.startsWith("\\\\.\\pipe\\")) return true;
+  if (/^\d+$/.test(text)) return true;
+  let hostPort = text;
+  if (/^[a-z]+:\/\//i.test(text)) {
+    if (!/^(tcp|ws|wss|http|https):\/\//i.test(text)) return false;
+    try {
+      return loopbackHost(new URL(text.replace(/^tcp:/i, "http:")).hostname);
+    } catch {
+      return false;
+    }
+  }
+  const index = hostPort.lastIndexOf(":");
+  if (index <= 0) return false;
+  hostPort = hostPort.slice(0, index);
+  return loopbackHost(hostPort);
+}
+
+/** Whether the target is on another machine. */
+export function isRemoteTarget(target: Target, env: Env = process.env): boolean {
+  if (env[TEST_REMOTE_ENV] === "1") return true;
+  if (target.kind === "home") return false;
+  let parsed;
+  try {
+    parsed = parseHost(target.host);
+  } catch {
+    return true;
+  }
+  if (parsed.kind === "ssh") return true;
+  return !localEndpoint(parsed.description);
+}
+
+/** A workspace as the bridge gives it to clients. */
+export interface WorkspaceEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly title?: string;
+  /** The host path. */
+  readonly path: string;
+}
+
+/** The descriptor fields the bridge reads (`workspaceDirectory` is optional in the protocol's schema). */
+export type WorkspaceDescriptor = Pick<PaseoWorkspace, "id" | "name" | "projectRootPath"> & { readonly title?: string | null; readonly workspaceDirectory?: string };
+
+export function workspaceEntry(workspace: WorkspaceDescriptor): WorkspaceEntry {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    ...(workspace.title ? { title: workspace.title } : {}),
+    path: workspace.workspaceDirectory ?? workspace.projectRootPath,
+  };
+}
+
+function stripSlash(path: string): string {
+  return path.length > 1 ? path.replace(/[\\/]+$/, "") : path;
+}
+
+/** The workspace `value` names: by name first, then by host path. */
+export function matchWorkspace(workspaces: readonly WorkspaceEntry[], value: string): WorkspaceEntry | undefined {
+  return workspaces.find((workspace) => workspace.name === value) ?? workspaces.find((workspace) => stripSlash(workspace.path) === stripSlash(value));
+}
+
+/** The workspace whose host path is `path`, if one is. */
+export function workspaceAt(workspaces: readonly WorkspaceEntry[], path: string): WorkspaceEntry | undefined {
+  return workspaces.find((workspace) => stripSlash(workspace.path) === stripSlash(path));
+}
+
+/** The message of `workspace_required`. */
+export function workspaceRequiredMessage(target: string): string {
+  return `Paseo at ${target} is on another machine; choose a workspace for this session (the Workspace option, or --workspace <name> in the bridge's arguments)`;
+}
+
+/** The message of `workspace_unavailable` for a `--workspace` value that names no workspace. */
+export function unknownWorkspaceMessage(target: string, value: string, workspaces: readonly WorkspaceEntry[]): string {
+  const known = workspaces.length === 0 ? "none" : workspaces.map((workspace) => `${workspace.name} (${workspace.path})`).join(", ");
+  return `Paseo at ${target} has no workspace named ${value} or at that path; its workspaces: ${known}`;
+}
