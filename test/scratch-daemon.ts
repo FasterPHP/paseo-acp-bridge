@@ -29,6 +29,14 @@ export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi"
 /** The fake provider's entry point, for a provider's `command`. */
 export const FAKE_PROVIDER_MAIN = resolve(import.meta.dir, "fake-provider", "main.ts");
 
+/**
+ * A provider entry that runs the fake provider under another provider ID, with its own log and
+ * options (for example `--discovery config --commands`), for tests that need a second fake.
+ */
+export function fakeProviderEntry(label: string, log: string, args: string[] = []): ProviderEntry {
+  return { extends: "acp", label, command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", log, ...args] };
+}
+
 export class ScratchDaemonRefused extends Error {
   override readonly name = "ScratchDaemonRefused";
 }

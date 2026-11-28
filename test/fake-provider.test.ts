@@ -161,6 +161,59 @@ describe("fake provider", () => {
   });
 });
 
+describe("fake provider discovery, commands and close", () => {
+  test("--discovery legacy answers modes and models state and takes set_mode and set_model", async () => {
+    const { client, log } = fake(["--discovery", "legacy"]);
+    await client.initialize();
+    const created = (await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] })) as any;
+    expect(created.modes).toEqual({ availableModes: expect.any(Array), currentModeId: "code" });
+    expect(created.models.availableModels.map((m: any) => m.modelId)).toEqual(["fake-fast", "fake-deep"]);
+    expect(created.models.currentModelId).toBe("fake-fast");
+    expect(created.configOptions).toBeUndefined();
+    await client.connection.setSessionMode({ sessionId: created.sessionId, modeId: "ask" });
+    await client.connection.extMethod("session/set_model", { sessionId: created.sessionId, modelId: "fake-deep" });
+    await expect(client.connection.setSessionMode({ sessionId: created.sessionId, modeId: "bogus" })).rejects.toThrow();
+    expect(logEvents(log).filter((e) => e.event === "ext/method").map((e) => e.data.method)).toEqual(["session/set_model"]);
+  });
+
+  test("--discovery config answers config options; a model change reshapes the thought levels", async () => {
+    const { client } = fake(["--discovery", "config"]);
+    await client.initialize();
+    const created = (await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] })) as any;
+    expect(created.configOptions.map((o: any) => `${o.id}:${o.category}:${o.currentValue}`)).toEqual(["mode:mode:code", "model:model:fake-fast", "effort:thought_level:low"]);
+    const changed = await client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "model", value: "fake-deep" });
+    const effort = changed.configOptions.find((o) => o.id === "effort") as any;
+    expect(effort.options.map((o: any) => o.value)).toEqual(["low", "medium", "high"]);
+    await expect(client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "effort", value: "bogus" })).rejects.toThrow();
+  });
+
+  test("--commands advertises commands after session/new and one more after each turn", async () => {
+    const { client } = fake(["--commands"]);
+    const id = await session(client);
+    const commandLists = () =>
+      client
+        .updates(id)
+        .map((n) => n.update)
+        .filter((u) => u.sessionUpdate === "available_commands_update")
+        .map((u: any) => u.availableCommands.map((c: any) => c.name));
+    const deadline = Date.now() + 5000;
+    while (commandLists().length < 1 && Date.now() < deadline) await Bun.sleep(20);
+    expect(commandLists()).toEqual([["review", "plan"]]);
+    await prompt(client, id, "hello");
+    while (commandLists().length < 2 && Date.now() < deadline) await Bun.sleep(20);
+    expect(commandLists()[1]).toEqual(["review", "plan", "after-turn-1"]);
+  });
+
+  test("--close advertises session close and accepts it", async () => {
+    const { client, log } = fake(["--close"]);
+    const init = await client.initialize();
+    expect(init.agentCapabilities?.sessionCapabilities?.close).toEqual({});
+    const { sessionId } = await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] });
+    await client.connection.closeSession({ sessionId });
+    expect(logEvents(log).some((e) => e.event === "session/close")).toBe(true);
+  });
+});
+
 describe("ACP test client", () => {
   test("records a withdrawn permission request and answers it cancelled", async () => {
     const client = AcpTestClient.spawn({ command: [process.execPath, join(import.meta.dir, "fixtures", "withdrawing-agent.ts")], permission: { kind: "manual" } });
