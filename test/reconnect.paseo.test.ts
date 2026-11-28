@@ -168,7 +168,7 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     await proxy.cut(2000);
     const error = await prompt;
     console.log(`lost request (${swallowed} bytes swallowed): ${error.message} ${JSON.stringify(error.data)} after ${Date.now() - cutAt} ms`);
-    expect(error.data).toMatchObject({ paseo: { error: "delivery_unconfirmed", sessionId: agentId } });
+    expect(error.data).toEqual({ paseo: { error: "delivery_unconfirmed" } });
     expect(client.stderr).toContain("send unconfirmed");
     expect(connectionStates(client).map((s) => s.state)).toEqual(["reconnecting", "connected"]);
     await Bun.sleep(2000);
