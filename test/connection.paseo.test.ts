@@ -68,6 +68,21 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
     rmSync(daemon.home, { recursive: true, force: true });
   }, 90_000);
 
+  test("Slim data for a stopped daemon: session/new fails with exactly the kind and the target, the start command in the message", async () => {
+    const daemon = await startScratchDaemon();
+    cleanups.push(() => rmSync(daemon.home, { recursive: true, force: true }));
+    await daemon.stop({ keepHome: true });
+    const client = spawnBridge(["--provider", "fake"], daemon.env());
+    try {
+      await client.initialize();
+      const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
+      expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
+      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: paseo daemon start --home ${daemon.home}`);
+    } finally {
+      await client.close();
+    }
+  }, 90_000);
+
   test("a --host target reaches the daemon and names no start command", async () => {
     const daemon = await startScratchDaemon();
     cleanups.push(() => daemon.stop());
@@ -103,6 +118,56 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
         { state: "connected", target: `tcp://${proxy.listen}` },
       ]);
       expect(connectedMs).toBeGreaterThanOrEqual(5000);
+    } finally {
+      await client.close();
+      await proxy.close();
+      await daemon.stop();
+    }
+  }, 120_000);
+
+  test("Daemon gone under a running bridge: three seconds after the daemon stops, session/new says it is not running, not reconnecting", async () => {
+    const daemon = await startScratchDaemon();
+    cleanups.push(() => rmSync(daemon.home, { recursive: true, force: true }));
+    const client = spawnBridge(["--provider", "fake", "--debug"], daemon.env());
+    try {
+      expect(paseoMeta(await client.initialize()).daemon.state).toBe("connected");
+      await daemon.stop({ keepHome: true });
+      const connection = () => client.notifications("_paseo/connection").map((entry) => (entry.params as { state: string }).state);
+      await client.waitFor(() => (connection().includes("reconnecting") ? true : undefined), 15_000, "reconnecting");
+      await Bun.sleep(3000);
+      const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
+      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: paseo daemon start --home ${daemon.home}`);
+      expect(error.message).not.toContain("reconnecting");
+      expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
+      // The link state is the SDK's: still reconnecting, never started by the bridge.
+      expect(connection()).toEqual(["reconnecting"]);
+      expect(existsSync(join(daemon.home, "paseo.pid"))).toBe(false);
+    } finally {
+      await client.close();
+    }
+  }, 120_000);
+
+  test("Link cut, daemon still there: the proxy accepts again before the SDK is back, and session/list says the connection is lost", async () => {
+    const daemon = await startScratchDaemon();
+    cleanups.push(() => daemon.stop());
+    const proxy = await CutProxy.start({ target: daemon.listen });
+    cleanups.push(() => proxy.close());
+    const client = spawnBridge(["--host", proxy.listen, "--debug"], envWith({ PASEO_HOME: undefined }));
+    try {
+      expect(paseoMeta(await client.initialize()).daemon.state).toBe("connected");
+      await proxy.cut(2500);
+      const connection = () => client.notifications("_paseo/connection").map((entry) => (entry.params as { state: string }).state);
+      await client.waitFor(() => (connection().includes("reconnecting") ? true : undefined), 10_000, "reconnecting");
+      // While the proxy refuses, nothing accepts: the daemon looks gone.
+      const during = await caught(client.connection.listSessions({}));
+      expect(during.message).toBe(`Paseo is not reachable (tcp://${proxy.listen}); check the host and that its daemon is running`);
+      await proxy.restored();
+      const error = await caught(client.connection.listSessions({}));
+      expect(error.message).toStartWith("Lost the connection to Paseo");
+      expect(error.message).toContain("reconnecting");
+      expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `tcp://${proxy.listen}` } });
+      await client.waitFor(() => (connection().includes("connected") ? true : undefined), 30_000, "connected");
+      expect((await client.connection.listSessions({})).sessions).toEqual([]);
     } finally {
       await client.close();
       await proxy.close();
