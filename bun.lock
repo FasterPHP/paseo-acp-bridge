@@ -6,8 +6,8 @@
       "name": "paseo-acp-bridge",
       "dependencies": {
         "@agentclientprotocol/sdk": "1.5.0",
-        "@getpaseo/client": "0.17.5",
-        "@getpaseo/protocol": "0.17.5",
+        "@getpaseo/client": "0.18.1",
+        "@getpaseo/protocol": "0.18.1",
       },
       "devDependencies": {
         "@types/bun": "1.4.2",
@@ -18,11 +18,11 @@
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@1.5.0", "", { "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-524jwbB2iYWA+kWWyv9fhKbhU89dH/lu9u5EXwVNmfYzopV8BujCDxByBDZhxRUkB7RWIJzISCnwivdDk+bdVg=="],
 
-    "@getpaseo/client": ["@getpaseo/client@0.17.5", "", { "dependencies": { "@getpaseo/protocol": "0.17.5", "@getpaseo/relay": "0.17.5", "ws": "^8.20.0", "zod": "^4.4.3" } }, "sha512-PQ10i1vNP71C0LULQkzyg2ZZ6BVdMWOGK8QDyoO9oKIhCnElg8levNEI29k92CWWz92O1M1+tJ0gfXarUzJr7g=="],
+    "@getpaseo/client": ["@getpaseo/client@0.18.1", "", { "dependencies": { "@getpaseo/protocol": "0.18.1", "@getpaseo/relay": "0.18.1", "ws": "^8.20.0", "zod": "^4.4.3" } }, "sha512-MgXlghnD1tQMBaFcEcFOzjZkVSLrlM+ReJqy/lIbxFya68WCBBcsGLf1nRfhDetzXb7tyS1jablpRZgzlfgJ5w=="],
 
-    "@getpaseo/protocol": ["@getpaseo/protocol@0.17.5", "", { "dependencies": { "semver": "^7.8.5", "zod": "^4.4.3" } }, "sha512-d50Lrxvu+RnuyzOIE2qp22E2rxlvvzYyRfiXU5y1r7ysrD2o3EQ+yxc/p+GjyHrfIWmTRSQ+MjvpcyxJ1pjn/w=="],
+    "@getpaseo/protocol": ["@getpaseo/protocol@0.18.1", "", { "dependencies": { "semver": "^7.8.5", "zod": "^4.4.3" } }, "sha512-Zd88pwBOKMVOqXvU3r4NZfbT9+sgFdzEjilRN4YUoMxryqsOq6JH1NT077Cp0sVJisHEMGXcx20IuF2BAj5l4g=="],
 
-    "@getpaseo/relay": ["@getpaseo/relay@0.17.5", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "base64-js": "^1.5.1", "tweetnacl": "^1.0.3", "ws": "^8.14.2" } }, "sha512-vAQ2r5VeIA0qntWOJ4/9nuMxtKO+Ibi5dC1EasmdAqLDr0XXLpXvwVo9rsyILMy5nkfwJ4DdsJfroj3T4oQBow=="],
+    "@getpaseo/relay": ["@getpaseo/relay@0.18.1", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "base64-js": "^1.5.1", "tweetnacl": "^1.0.3", "ws": "^8.14.2" } }, "sha512-HBdreID1+e+UXfGH6QZR/RO4pZIbU38ssTTrxk9URYXR2db65ycI5w7qdVJnX3qRkhzFW/IpUKZ0N0cJZkmPdA=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
