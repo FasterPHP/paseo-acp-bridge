@@ -1,0 +1,195 @@
+// The `import` subcommand: `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>]
+// [--yes] [--json]`, with the bridge's target options. It runs the open-session check, asks on its
+// terminal (unless `--yes`), imports through Paseo and prints the new session's ID.
+//
+// Exit status: 0 imported, 1 refused or failed (open session, declined, no terminal and no
+// `--yes`, daemon unreachable, Paseo's refusal), 2 usage.
+import { createInterface } from "node:readline";
+import { bridgeErrorCode } from "../errors.ts";
+import { Daemon, type DaemonOptions } from "../daemon.ts";
+import { DebugLog } from "../log.ts";
+import { secretsOf, selectTarget, TargetError, describeTarget } from "../target.ts";
+import { BRIDGE_VERSION } from "../version.ts";
+import { ImportDeclined, importSession } from "./import.ts";
+import type { OpenCheck } from "./check.ts";
+
+export const IMPORT_USAGE = `usage: paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
+
+Brings a session of a provider's own store into Paseo, after checking that nothing has it open.
+
+  --provider <p>  the Paseo provider the session belongs to (required)
+  --cwd <dir>     the session's working directory (default: the current directory)
+  --yes           do not ask for confirmation
+  --json          print { "sessionId": ..., "check": ... } instead of the session ID
+  --home <dir>    the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
+  --host <host>   the daemon at this host (else PASEO_HOST)
+`;
+
+interface ImportArgs {
+  sessionId: string;
+  provider: string;
+  cwd?: string;
+  yes: boolean;
+  json: boolean;
+  home?: string;
+  host?: string;
+  debug: boolean;
+  help: boolean;
+}
+
+class ImportUsageError extends Error {}
+
+/** Parses the arguments after `import`. */
+export function parseImportArgs(argv: readonly string[]): ImportArgs {
+  const out: Partial<ImportArgs> & { yes: boolean; json: boolean; debug: boolean; help: boolean } = { yes: false, json: false, debug: false, help: false };
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const eq = arg.indexOf("=");
+    const name = arg.startsWith("--") && eq > 0 ? arg.slice(0, eq) : arg;
+    const inline = arg.startsWith("--") && eq > 0 ? arg.slice(eq + 1) : undefined;
+    const value = (): string => {
+      if (inline !== undefined) return inline;
+      const next = argv[++i];
+      if (next === undefined) throw new ImportUsageError(`${name} needs a value`);
+      return next;
+    };
+    switch (name) {
+      case "--provider":
+        out.provider = value();
+        break;
+      case "--cwd":
+        out.cwd = value();
+        break;
+      case "--home":
+        out.home = value();
+        break;
+      case "--host":
+        out.host = value();
+        break;
+      case "--yes":
+      case "-y":
+        out.yes = true;
+        break;
+      case "--json":
+        out.json = true;
+        break;
+      case "--debug":
+        out.debug = true;
+        break;
+      case "--help":
+      case "-h":
+        out.help = true;
+        break;
+      default:
+        if (arg.startsWith("-")) throw new ImportUsageError(`unknown argument ${JSON.stringify(name)}`);
+        positional.push(arg);
+    }
+  }
+  if (out.help) return { ...out, sessionId: "", provider: "" };
+  if (positional.length === 0) throw new ImportUsageError("a session id is required");
+  if (positional.length > 1) throw new ImportUsageError(`unexpected argument ${JSON.stringify(positional[1])}`);
+  if (out.provider === undefined || out.provider === "") throw new ImportUsageError("--provider is required");
+  return { ...out, sessionId: positional[0]!, provider: out.provider };
+}
+
+export interface ImportCommandIo {
+  readonly stdout: (text: string) => void;
+  readonly stderr: (text: string) => void;
+  /** Whether the input is a terminal (where a question can be asked). */
+  readonly isTerminal: boolean;
+  /** Writes the question and reads one line of answer. */
+  readonly ask: (question: string) => Promise<string>;
+  readonly cwd: string;
+}
+
+/** The real streams: a question on stderr (so `--json` output stays clean), the answer from stdin. */
+export function processIo(): ImportCommandIo {
+  return {
+    stdout: (text) => void process.stdout.write(text),
+    stderr: (text) => void process.stderr.write(text),
+    isTerminal: process.stdin.isTTY === true,
+    ask: (question) =>
+      new Promise((resolve) => {
+        const reader = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
+        process.stderr.write(question);
+        reader.once("line", (line) => {
+          reader.close();
+          resolve(line);
+        });
+        reader.once("close", () => resolve(""));
+      }),
+    cwd: process.cwd(),
+  };
+}
+
+export function importQuestion(sessionId: string, provider: string, check: Exclude<OpenCheck, { state: "open" }>): string {
+  const note = check.state === "unknown" ? `Note: ${check.reason}\n` : "";
+  return `${note}Import session ${sessionId} into Paseo as ${provider}? Paseo will reopen it; nothing else should be using it. [y/N] `;
+}
+
+/** Runs the command; resolves with the exit status. */
+export async function runImportCommand(argv: readonly string[], io: ImportCommandIo, env: Record<string, string | undefined> = process.env, daemonOptions: Partial<DaemonOptions> = {}): Promise<number> {
+  let args: ImportArgs;
+  try {
+    args = parseImportArgs(argv);
+  } catch (error) {
+    if (error instanceof ImportUsageError) {
+      io.stderr(`paseo-acp-bridge: ${error.message}\n\n${IMPORT_USAGE}`);
+      return 2;
+    }
+    throw error;
+  }
+  if (args.help) {
+    io.stdout(IMPORT_USAGE);
+    return 0;
+  }
+  let target;
+  try {
+    target = selectTarget({ ...(args.home !== undefined ? { home: args.home } : {}), ...(args.host !== undefined ? { host: args.host } : {}) }, env);
+  } catch (error) {
+    if (error instanceof TargetError) {
+      io.stderr(`paseo-acp-bridge: ${error.code}: ${error.message}\n`);
+      return 2;
+    }
+    throw error;
+  }
+  const debug = args.debug || env.PASEO_ACP_BRIDGE_DEBUG === "1";
+  const log = new DebugLog(debug, () => secretsOf(target, env));
+  const daemon = new Daemon({ target, env, log, appVersion: BRIDGE_VERSION, ...daemonOptions });
+  // No terminal and no --yes: refuse before touching the daemon.
+  if (!args.yes && !io.isTerminal) {
+    io.stderr(`paseo-acp-bridge: there is no terminal to ask on; confirm the import of session ${args.sessionId} with --yes\n`);
+    return 1;
+  }
+  try {
+    const connection = await daemon.require();
+    const result = await importSession(
+      connection,
+      { provider: args.provider, sessionId: args.sessionId, cwd: args.cwd ?? io.cwd },
+      {
+        target: describeTarget(target),
+        context: { env },
+        confirm: args.yes
+          ? undefined
+          : async (check) => {
+              const answer = (await io.ask(importQuestion(args.sessionId, args.provider, check))).trim().toLowerCase();
+              return answer === "y" || answer === "yes";
+            },
+      },
+    );
+    io.stdout(args.json ? `${JSON.stringify({ sessionId: result.sessionId, check: result.check })}\n` : `${result.sessionId}\n`);
+    return 0;
+  } catch (error) {
+    if (error instanceof ImportDeclined) {
+      io.stderr("paseo-acp-bridge: not imported\n");
+      return 1;
+    }
+    const text = error instanceof Error ? error.message : String(error);
+    io.stderr(`paseo-acp-bridge: ${text}\n`);
+    if (bridgeErrorCode(error) === undefined) log.log("import failed unexpectedly", { error: text });
+    return 1;
+  } finally {
+    await daemon.close();
+  }
+}

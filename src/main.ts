@@ -10,6 +10,7 @@ import { Readable, Writable } from "node:stream";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { startBridge } from "./agent.ts";
 import { Daemon } from "./daemon.ts";
+import { processIo, runImportCommand } from "./import/command.ts";
 import { DebugLog } from "./log.ts";
 import { createSessionHandler } from "./session-handler.ts";
 import type { SessionHandler } from "./sessions.ts";
@@ -101,6 +102,9 @@ export interface MainOptions {
 /** Runs the bridge; resolves with the exit status. */
 export async function main(options: MainOptions): Promise<number> {
   const env = options.env ?? process.env;
+  if (options.argv[0] === "import" || (options.argv[0] === "--" && options.argv[1] === "import")) {
+    return runImportCommand(options.argv.slice(options.argv[0] === "--" ? 2 : 1), processIo(), env);
+  }
   let cli: CliOptions;
   let target: Target;
   try {

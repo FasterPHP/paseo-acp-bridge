@@ -21,6 +21,14 @@ Each Paseo agent is one ACP session whose ID is the agent ID. `session/list` lis
 
 When the link to the daemon drops, the bridge sends `_paseo/connection` (`reconnecting`, then `connected`) and keeps open prompts open. After the reconnect it fetches what it missed and sends each missed update once, ends turns that ended meanwhile, withdraws permission requests answered elsewhere and issues those still open; when the daemon's history was replaced or cannot be read after the bridge's position (a restarted daemon starts a new epoch), it sends `_paseo/timeline_reset` instead, and a client should load the session again. A prompt is never sent twice: if the link dropped before the daemon confirmed it, the bridge waits for its turn when the daemon has it, and otherwise fails it with `delivery_unconfirmed`.
 
+### Importing a session
+
+`paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` brings a session of a provider's own store (one made by running that provider's agent directly) into Paseo and prints the new session's ID, which `session/load` then opens with the imported history. It first checks whether the provider's program still has the session open and refuses if so (`session_open`: stop it there first); where the bridge cannot tell, it says so in the question. On a terminal it asks before importing; `--yes` skips the question, and without a terminal and without `--yes` it refuses. The same import is the extension method `_paseo/import { provider, sessionId, cwd }`, which never asks: confirming is the caller's duty. It answers `{ sessionId, check }`.
+
+### Known limits
+
+Paseo's provider discovery opens an empty provider session of its own: on the first discovery call of a daemon and again on every agent creation. It is closed only if the provider supports `session/close`, so a provider that keeps its sessions in a store may list the empty one. The bridge cannot prevent this; an import is clean, since it calls no discovery.
+
 ## Development
 
 ```sh

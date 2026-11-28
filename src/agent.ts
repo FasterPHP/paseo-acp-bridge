@@ -14,16 +14,19 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import { Daemon, type ConnectionNotice } from "./daemon.ts";
+import { importSession } from "./import/import.ts";
 import { DebugLog } from "./log.ts";
+import { describeTarget } from "./target.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "import"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
 /** The extension methods the bridge serves. */
+export const IMPORT_METHOD = "_paseo/import";
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
 
 export interface BridgeOptions {
@@ -127,7 +130,15 @@ export function startBridge(options: BridgeOptions): Bridge {
     resumeSession: (params) => needsDaemon("session/resume", () => handler.resumeSession(params, context)),
     prompt: (params) => needsDaemon("session/prompt", () => handler.prompt(params, context)),
     cancel: (params) => handler.cancel(params, context),
-    extMethod: async (method, _params) => {
+    extMethod: async (method, params) => {
+      if (method === IMPORT_METHOD) {
+        const { provider, sessionId, cwd } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown };
+        if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
+          throw RequestError.invalidParams(undefined, "_paseo/import needs provider, sessionId and cwd, all strings");
+        }
+        // Confirming the import is the caller's duty: the method never asks.
+        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target) })) }));
+      }
       throw RequestError.methodNotFound(method);
     },
     extNotification: async (method) => {

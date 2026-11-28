@@ -1,0 +1,60 @@
+// An import, shared by the `import` command and `_paseo/import`: run the open-session check, refuse
+// an open session, and have Paseo import the session through the adapter. Confirmation is the
+// caller's: the command asks on its terminal (through `confirm`), the method never asks.
+//
+// The import calls no `providers.*` method: Paseo's provider discovery opens an empty provider
+// session of its own, and the import needs no discovery.
+import { bridgeError } from "../errors.ts";
+import type { PaseoConnection } from "../paseo-adapter.ts";
+import { checkOpenSession, type CheckContext, type OpenCheck } from "./check.ts";
+
+export interface ImportRequest {
+  readonly provider: string;
+  readonly sessionId: string;
+  readonly cwd: string;
+}
+
+/** What an import answers: the new Paseo session's ID and what the check said (never `open`). */
+export interface ImportResult {
+  readonly sessionId: string;
+  readonly check: Exclude<OpenCheck, { state: "open" }>;
+}
+
+/** The import was not carried out because the caller's confirmation was declined. */
+export class ImportDeclined extends Error {
+  override readonly name = "ImportDeclined";
+}
+
+export interface ImportOptions {
+  /** The daemon's target as messages write it. */
+  readonly target: string;
+  readonly context?: CheckContext;
+  /** Asked after the check, before anything is sent to Paseo; false declines. Absent: no question. */
+  readonly confirm?: (check: Exclude<OpenCheck, { state: "open" }>) => Promise<boolean>;
+}
+
+/** The refusal for an open session. */
+export function sessionOpenMessage(sessionId: string, check: Extract<OpenCheck, { state: "open" }>): string {
+  return `session ${sessionId} is open in ${check.program} (pid ${check.pid}, cwd ${check.cwd}); stop it there first`;
+}
+
+function reasonOf(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.replace(/^Failed to import agent:\s*/i, "");
+}
+
+export async function importSession(connection: PaseoConnection, request: ImportRequest, options: ImportOptions): Promise<ImportResult> {
+  const check = await checkOpenSession(request.provider, request.sessionId, options.context);
+  if (check.state === "open") throw bridgeError("session_open", sessionOpenMessage(request.sessionId, check), options.target);
+  if (options.confirm && !(await options.confirm(check))) throw new ImportDeclined("the import was declined");
+  try {
+    const agent = await connection.importAgent({ provider: request.provider, sessionId: request.sessionId, cwd: request.cwd });
+    return { sessionId: agent.id, check };
+  } catch (error) {
+    const reason = reasonOf(error);
+    if (/already imported/i.test(reason)) {
+      throw bridgeError("already_imported", `session ${request.sessionId} is already imported into Paseo at ${options.target} (${reason})`, options.target);
+    }
+    throw bridgeError("import_failed", `Paseo could not import session ${request.sessionId} as ${request.provider}: ${reason}`, options.target);
+  }
+}
