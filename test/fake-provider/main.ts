@@ -31,6 +31,20 @@
 //   --sessions <file>   persist sessions in this JSON file and advertise `loadSession` and
 //                       `sessionCapabilities.list`; `session/load` replays a session's updates
 //   --slow-seconds <n>  the length of a `slow` turn (default 20)
+//   --discovery <shape> advertise models, modes and a thought level on `session/new` and
+//                       `session/load`, in one of two shapes:
+//                         legacy  ACP's `modes` state and the unstable `models` state (models
+//                                 `fake-fast` and `fake-deep`, the second with reasoning efforts in
+//                                 its `_meta`), set with `session/set_mode` and `session/set_model`
+//                         config  `configOptions` only: `mode`, `model` and `effort` (category
+//                                 `thought_level`, whose choices depend on the model), set with
+//                                 `session/set_config_option`
+//   --commands          send `available_commands_update` after `session/new` (`review` with an
+//                       input hint, `plan`), and after each turn a list with one more command
+//                       (`after-turn-<n>`)
+//   --close             advertise `sessionCapabilities.close` and accept `session/close`
+//   --log-methods       also log the method of every request and notification received
+//                       (`rpc` events), including those the SDK answers itself
 //
 // Only ACP protocol bytes go to stdout; diagnostics go to stderr or the log.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -52,18 +66,25 @@ import {
   type PromptRequest,
   type PromptResponse,
   type SessionUpdate,
+  type SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
 
 export const FAKE_PROVIDER_INFO = { name: "fake-provider", title: "Fake provider", version: "0.0.1" } as const;
+
+export type DiscoveryShape = "legacy" | "config";
 
 interface Options {
   logPath?: string;
   sessionsPath?: string;
   slowSeconds: number;
+  discovery?: DiscoveryShape;
+  commands: boolean;
+  close: boolean;
+  logMethods: boolean;
 }
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { slowSeconds: 20 };
+  const options: Options = { slowSeconds: 20, commands: false, close: false, logMethods: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (): string => {
@@ -74,6 +95,13 @@ function parseOptions(argv: string[]): Options {
     if (arg === "--log") options.logPath = value();
     else if (arg === "--sessions") options.sessionsPath = value();
     else if (arg === "--slow-seconds") options.slowSeconds = Number(value());
+    else if (arg === "--discovery") {
+      const shape = value();
+      if (shape !== "legacy" && shape !== "config") throw new Error(`fake-provider: --discovery is legacy or config, not ${shape}`);
+      options.discovery = shape;
+    } else if (arg === "--commands") options.commands = true;
+    else if (arg === "--close") options.close = true;
+    else if (arg === "--log-methods") options.logMethods = true;
     else throw new Error(`fake-provider: unknown option ${arg}`);
   }
   return options;
@@ -149,10 +177,123 @@ export function chooseWord(text: string): "tools" | "permission" | "held" | "slo
   return "reply";
 }
 
+/** The models the discovery shapes advertise; `fake-deep` has reasoning efforts. */
+export const FAKE_MODELS = [
+  { modelId: "fake-fast", name: "Fake fast", description: "Quick answers" },
+  {
+    modelId: "fake-deep",
+    name: "Fake deep",
+    description: "Slow answers",
+    _meta: {
+      reasoningEfforts: [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", default: true },
+        { id: "high", label: "High" },
+      ],
+    },
+  },
+] as const;
+
+export const FAKE_MODES = [
+  { id: "ask", name: "Ask", description: "Answers only" },
+  { id: "code", name: "Code", description: "Edits files" },
+] as const;
+
+/** The thought levels the `config` shape offers for a model. */
+export function fakeThoughtLevels(modelId: string): { value: string; name: string }[] {
+  return modelId === "fake-deep"
+    ? [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+      ]
+    : [{ value: "low", name: "Low" }];
+}
+
+interface SessionSettings {
+  mode: string;
+  model: string;
+  effort: string;
+}
+
+function defaultSettings(): SessionSettings {
+  return { mode: "code", model: "fake-fast", effort: "low" };
+}
+
+/** The session state a discovery shape adds to `session/new` and `session/load` answers. */
+export function discoveryState(shape: DiscoveryShape | undefined, settings: SessionSettings): Record<string, unknown> {
+  if (shape === "legacy") {
+    return {
+      modes: { availableModes: FAKE_MODES.map((mode) => ({ ...mode })), currentModeId: settings.mode },
+      models: { availableModels: FAKE_MODELS.map((model) => ({ ...model })), currentModelId: settings.model },
+    };
+  }
+  if (shape === "config") {
+    return {
+      configOptions: [
+        {
+          id: "mode",
+          name: "Mode",
+          category: "mode",
+          type: "select",
+          currentValue: settings.mode,
+          options: FAKE_MODES.map((mode) => ({ value: mode.id, name: mode.name, description: mode.description })),
+        },
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: settings.model,
+          options: FAKE_MODELS.map((model) => ({ value: model.modelId, name: model.name, description: model.description })),
+        },
+        {
+          id: "effort",
+          name: "Effort",
+          category: "thought_level",
+          type: "select",
+          currentValue: settings.effort,
+          options: fakeThoughtLevels(settings.model),
+        },
+      ],
+    };
+  }
+  return {};
+}
+
+/** The commands `--commands` advertises after `turns` finished turns. */
+export function fakeCommands(turns: number): { name: string; description: string; input?: { hint: string } }[] {
+  const commands: { name: string; description: string; input?: { hint: string } }[] = [
+    { name: "review", description: "Review the code", input: { hint: "<path>" } },
+    { name: "plan", description: "Make a plan" },
+  ];
+  for (let turn = 1; turn <= turns; turn++) commands.push({ name: `after-turn-${turn}`, description: `Added after turn ${turn}` });
+  return commands;
+}
+
 let sessionCounter = 0;
 
 function createAgent(conn: AgentSideConnection, options: Options, log: Log, store: SessionFile): Agent {
   const turns = new Map<string, AbortController>();
+  const settings = new Map<string, SessionSettings>();
+  const finishedTurns = new Map<string, number>();
+  const settingsOf = (sessionId: string): SessionSettings => {
+    let current = settings.get(sessionId);
+    if (current === undefined) {
+      current = defaultSettings();
+      settings.set(sessionId, current);
+    }
+    return current;
+  };
+  const advertiseCommands = (sessionId: string): void => {
+    if (!options.commands) return;
+    // After the answer that names the session, as a real agent does.
+    setTimeout(() => {
+      void conn
+        .sessionUpdate({ sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: fakeCommands(finishedTurns.get(sessionId) ?? 0) } })
+        .catch(() => undefined);
+    }, 10);
+  };
 
   async function send(session: StoredSession, update: SessionUpdate): Promise<void> {
     session.updates.push(update);
@@ -259,7 +400,9 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         agentCapabilities: {
           loadSession: store.persistent,
           promptCapabilities: { image: false, audio: false, embeddedContext: false },
-          ...(store.persistent ? { sessionCapabilities: { list: {} } } : {}),
+          ...(store.persistent || options.close
+            ? { sessionCapabilities: { ...(store.persistent ? { list: {} } : {}), ...(options.close ? { close: {} } : {}) } }
+            : {}),
         },
         authMethods: [],
       };
@@ -274,7 +417,8 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
       log.record("session/new", params);
       const sessionId = `fake-${process.pid}-${Date.now().toString(36)}-${++sessionCounter}`;
       store.put({ sessionId, cwd: params.cwd, title: null, updatedAt: new Date().toISOString(), updates: [] });
-      return { sessionId };
+      advertiseCommands(sessionId);
+      return { sessionId, ...discoveryState(options.discovery, settingsOf(sessionId)) } as NewSessionResponse;
     },
 
     async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
@@ -284,7 +428,8 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
       for (const update of session.updates) {
         await conn.sessionUpdate({ sessionId: session.sessionId, update });
       }
-      return {};
+      advertiseCommands(session.sessionId);
+      return { ...discoveryState(options.discovery, settingsOf(session.sessionId)) } as LoadSessionResponse;
     },
 
     async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -344,6 +489,8 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         if (turns.get(params.sessionId) === controller) turns.delete(params.sessionId);
         session.updatedAt = new Date().toISOString();
         store.save();
+        finishedTurns.set(params.sessionId, (finishedTurns.get(params.sessionId) ?? 0) + 1);
+        advertiseCommands(params.sessionId);
       }
     },
 
@@ -354,11 +501,43 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
 
     async setSessionMode(params) {
       log.record("session/set_mode", params);
+      if (options.discovery === "legacy") {
+        if (!FAKE_MODES.some((mode) => mode.id === params.modeId)) throw RequestError.invalidParams({ modeId: params.modeId });
+        settingsOf(params.sessionId).mode = params.modeId;
+      }
+      return {};
+    },
+
+    async setSessionConfigOption(params) {
+      log.record("session/set_config_option", params);
+      if (options.discovery !== "config") throw RequestError.methodNotFound("session/set_config_option");
+      const current = settingsOf(params.sessionId);
+      const value = String(params.value);
+      if (params.configId === "mode" && FAKE_MODES.some((mode) => mode.id === value)) current.mode = value;
+      else if (params.configId === "model" && FAKE_MODELS.some((model) => model.modelId === value)) {
+        current.model = value;
+        // A model change reshapes the thought levels.
+        if (!fakeThoughtLevels(value).some((level) => level.value === current.effort)) current.effort = "low";
+      } else if (params.configId === "effort" && fakeThoughtLevels(current.model).some((level) => level.value === value)) current.effort = value;
+      else throw RequestError.invalidParams({ configId: params.configId, value: params.value });
+      return discoveryState("config", current) as unknown as SetSessionConfigOptionResponse;
+    },
+
+    async closeSession(params) {
+      log.record("session/close", params);
+      turns.get(params.sessionId)?.abort();
       return {};
     },
 
     async extMethod(method, params) {
       log.record("ext/method", { method, params });
+      // The unstable `session/set_model`, which this SDK has no handler for.
+      if (method === "session/set_model" && options.discovery === "legacy") {
+        const { sessionId, modelId } = params as { sessionId: string; modelId: string };
+        if (!FAKE_MODELS.some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
+        settingsOf(sessionId).model = modelId;
+        return {};
+      }
       throw RequestError.methodNotFound(method);
     },
 
@@ -385,6 +564,7 @@ function main(): void {
         transform(message, controller) {
           const method = (message as { method?: unknown }).method;
           if (method === "$/cancel_request") log.record("$/cancel_request", (message as { params?: unknown }).params);
+          if (options.logMethods && typeof method === "string") log.record("rpc", { method, id: (message as { id?: unknown }).id ?? null });
           controller.enqueue(message);
         },
       }),
