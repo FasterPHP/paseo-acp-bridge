@@ -19,12 +19,13 @@ import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
 /** The extension methods the bridge serves. */
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
+export const PROVIDERS_LIST_METHOD = "_paseo/providers/list";
 
 export interface BridgeOptions {
   readonly stream: Stream;
@@ -127,7 +128,10 @@ export function startBridge(options: BridgeOptions): Bridge {
     resumeSession: (params) => needsDaemon("session/resume", () => handler.resumeSession(params, context)),
     prompt: (params) => needsDaemon("session/prompt", () => handler.prompt(params, context)),
     cancel: (params) => handler.cancel(params, context),
+    setSessionConfigOption: (params) => needsDaemon("session/set_config_option", () => (handler.setConfigOption ? handler.setConfigOption(params, context) : Promise.reject(RequestError.methodNotFound("session/set_config_option")))),
+    setSessionMode: (params) => needsDaemon("session/set_mode", () => (handler.setMode ? handler.setMode(params, context) : Promise.reject(RequestError.methodNotFound("session/set_mode")))),
     extMethod: async (method, _params) => {
+      if (method === PROVIDERS_LIST_METHOD && handler.listProviders) return needsDaemon(method, () => handler.listProviders!(context));
       throw RequestError.methodNotFound(method);
     },
     extNotification: async (method) => {

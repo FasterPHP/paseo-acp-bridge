@@ -253,7 +253,7 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
     ...Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])),
     fake: { extends: "acp", label: "Fake", command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", fakeLog, "--discovery", "rich", ...(options.fakeArgs ?? [])] },
     // A second provider with another label, other models and commands.
-    fake2: fakeProviderEntry("Fake two", fake2Log, ["--discovery", "rich", "--model-prefix", "fake2", "--commands"]),
+    fake2: fakeProviderEntry("Fake two", fake2Log, ["--discovery", "rich", "--model-prefix", "fake2", "--static-commands"]),
     ...options.providers,
   };
   writeFileSync(join(home, "config.json"), `${JSON.stringify(scratchConfig(port, providers, options.passwordHash), null, 2)}\n`);

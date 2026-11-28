@@ -126,6 +126,17 @@ export interface BridgedSessionOptions {
   readonly pageLimit?: number;
   /** A pause between logging a send and writing it (tests only). */
   readonly sendDelayMs?: number;
+  /** The provider's label, for messages (`session_unreadable`). */
+  readonly providerLabel?: () => string;
+  /** Called after each turn's end has been sent (the commands check). */
+  readonly onTurnEnd?: () => void;
+  /** The daemon's target, for the data of `session_unreadable`. */
+  readonly target?: () => string;
+}
+
+/** The message of `session_unreadable` and of the `unreadable` reset. */
+export function unreadableMessage(label: string, reason: string): string {
+  return `Paseo restarted and cannot reopen this session: ${label} cannot resume sessions (${reason})`;
 }
 
 export class BridgedSession {
@@ -156,6 +167,11 @@ export class BridgedSession {
   private readonly permissions = new Map<string, OpenPermission>();
   private readonly resolvedPermissions = new Set<string>();
   private lastUsage: string | null = null;
+  /** Why the daemon cannot reopen the agent's provider session, once a recovery found it unreadable. */
+  private unreadableReason: string | null = null;
+  private readonly providerLabel: () => string;
+  private readonly onTurnEnd: (() => void) | undefined;
+  private readonly target: (() => string) | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private closed = false;
 
@@ -165,6 +181,9 @@ export class BridgedSession {
     this.io = options.io;
     this.pageLimit = options.pageLimit ?? 200;
     this.sendDelayMs = options.sendDelayMs ?? 0;
+    this.providerLabel = options.providerLabel ?? (() => "the provider");
+    this.onTurnEnd = options.onTurnEnd;
+    this.target = options.target;
     this.mapper = new TimelineMapper({ sessionId: options.agentId });
   }
 
@@ -323,6 +342,7 @@ export class BridgedSession {
     if (turnId !== null && this.foreignTurnId === turnId) this.foreignTurnId = null;
     await this.sendUsage();
     await this.io.notify(TURN_NOTIFICATION, { ...params });
+    this.onTurnEnd?.();
     const prompt = this.prompt;
     if (prompt === null) return;
     if (origin !== "self" && (prompt.turnId === null || prompt.turnId !== turnId)) return;
@@ -358,12 +378,18 @@ export class BridgedSession {
     await this.io.client.sessionUpdate({ sessionId: this.sessionId, update });
   }
 
-  private applySnapshot(agent: PaseoAgent | null | undefined): void {
+  /**
+   * A load or resume found the agent running a turn: the client is told it started (`other`,
+   * `recovered`, since it was read, not seen), so its end does not arrive without a start.
+   */
+  private async announceRunning(agent: PaseoAgent | null | undefined): Promise<void> {
     const active = agent?.activeTurn;
-    if (active && !this.endedTurns.has(active.turnId) && this.prompt === null) {
-      this.foreignTurnId = active.turnId;
-      this.seenTurns.add(active.turnId);
-    }
+    if (!active || this.endedTurns.has(active.turnId) || this.prompt !== null) return;
+    this.foreignTurnId = active.turnId;
+    if (this.seenTurns.has(active.turnId)) return;
+    this.seenTurns.add(active.turnId);
+    this.mapper.noteTurn(active.turnId, "other");
+    await this.io.notify(TURN_NOTIFICATION, { sessionId: this.sessionId, turnId: active.turnId, state: "started", origin: "other", recovered: true });
   }
 
   /** Issues each of the snapshot's pending permissions not yet issued (after the response that opens the session). */
@@ -408,7 +434,7 @@ export class BridgedSession {
       }
       // The history's turns are over, all but the running one: a recovery must not start them again.
       for (const turnId of historyTurns) if (turnId !== snapshot?.activeTurn?.turnId) this.endedTurns.add(turnId);
-      this.applySnapshot(snapshot);
+      await this.announceRunning(snapshot);
       await this.sendUsage(snapshot);
       // The events that arrived meanwhile: those the replay did not hold, in order. Events can
       // still arrive while these are sent, so drain until nothing is left, then go live.
@@ -434,8 +460,8 @@ export class BridgedSession {
       const tail: PaseoTimelinePage = await this.handle.timeline.refetch({ direction: "tail", limit: 1 });
       const seq = tail.endCursor?.seq ?? tail.window?.maxSeq ?? 0;
       this.cursor = new TimelineCursor({ epoch: tail.epoch, seq });
-      const snapshot = (tail.agent as PaseoAgent | null | undefined) ?? null;
-      this.applySnapshot(snapshot);
+      const snapshot = (tail.agent as PaseoAgent | null | undefined) ?? (await this.readSnapshot());
+      await this.announceRunning(snapshot);
       if (snapshot?.lastUsage) this.lastUsage = JSON.stringify(usageUpdate(snapshot.lastUsage));
       for (;;) {
         const events = this.buffered?.splice(0) ?? [];
@@ -446,6 +472,40 @@ export class BridgedSession {
       this.issuePending(snapshot);
       return snapshot;
     });
+  }
+
+  /**
+   * The first prompt of a session not yet in Paseo: subscribes to the agent's timeline before the
+   * agent exists (the daemon accepts that), then `create` makes the agent with this prompt's
+   * client message ID, so every event of the first turn arrives live. Resolves once the agent is created, with the answer that comes on that turn's end.
+   */
+  async sendCreating(create: (clientMessageId: string) => Promise<void>): Promise<{ readonly answered: Promise<PromptResponse> }> {
+    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
+    const clientMessageId = `paseo-acp-bridge-${crypto.randomUUID()}`;
+    let resolve!: (response: PromptResponse) => void;
+    let reject!: (error: unknown) => void;
+    const answered = new Promise<PromptResponse>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    this.mapper.addOwnMessage(clientMessageId);
+    const prompt: OpenPrompt = { clientMessageId, delivery: "sending", turnId: null, cancelRequested: false, resolve, reject };
+    this.prompt = prompt;
+    await this.enqueue(async () => {
+      this.cursor = new TimelineCursor();
+      await this.subscribe();
+      this.buffered = null;
+    });
+    this.io.log.log("send", { sessionId: this.sessionId, clientMessageId, creating: true });
+    try {
+      await create(clientMessageId);
+      prompt.delivery = "acknowledged";
+    } catch (error) {
+      this.mapper.abandonOwnMessage(clientMessageId);
+      if (this.prompt === prompt) this.prompt = null;
+      throw error;
+    }
+    return { answered };
   }
 
   /** Whether a turn this bridge did not start is running, by the live subscription and a fresh snapshot. */
@@ -460,6 +520,7 @@ export class BridgedSession {
 
   /** `session/prompt`: the turn rule, then the send; resolves on the turn's terminal event. */
   async send(text: string): Promise<PromptResponse> {
+    if (this.unreadableReason !== null) throw bridgeError("session_unreadable", unreadableMessage(this.providerLabel(), this.unreadableReason), this.target?.());
     if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
     if (await this.foreignTurnRunning()) {
       this.io.log.log("prompt refused: turn_running", { sessionId: this.sessionId, turnId: this.foreignTurnId });
@@ -577,6 +638,7 @@ export class BridgedSession {
       }
       this.io.log.log("recovery failed", { sessionId: this.sessionId, error: message(error) });
       reset = "unreadable";
+      this.unreadableReason = message(error);
     }
     if (reset !== null) {
       await this.resetTimeline(reset, resetPage, options.hold ? held : null);
@@ -715,7 +777,11 @@ export class BridgedSession {
    */
   private async resetTimeline(reason: ResetReason, page: PaseoTimelinePage | null, held: PaseoAgentTimelineEvent[] | null): Promise<void> {
     this.io.log.log("timeline reset", { sessionId: this.sessionId, reason, from: this.cursor.position });
-    await this.io.notify(TIMELINE_RESET_NOTIFICATION, { sessionId: this.sessionId, reason });
+    await this.io.notify(TIMELINE_RESET_NOTIFICATION, {
+      sessionId: this.sessionId,
+      reason,
+      ...(reason === "unreadable" ? { message: unreadableMessage(this.providerLabel(), this.unreadableReason ?? "the timeline could not be read") } : {}),
+    });
     this.mapper.resetHistory();
     let at = page;
     if (at === null) {

@@ -13,7 +13,8 @@ import type { AcpTestClient } from "./acp-client.ts";
 import { spawnBridge } from "./bridge-process.ts";
 import { MobileClient } from "./mobile-client.ts";
 import { conversation, turnEnds, turns } from "./session-harness.ts";
-import { daemonTestGate, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { caught } from "./bridge-process.ts";
+import { daemonTestGate, FAKE_PROVIDER_MAIN, startScratchDaemon, type ScratchDaemon, type ProviderEntry } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -33,12 +34,14 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
   const clients: AcpTestClient[] = [];
   const mobiles: MobileClient[] = [];
 
-  // The fake provider keeps its sessions in a file, so the restarted daemon can resume the agents.
+  // The fake provider keeps its sessions in a file, so the restarted daemon can resume the agents;
+  // `fakenoresume` does not, so the restarted daemon cannot reopen its agents.
   let fakeArgs: string[];
+  const providers: Record<string, ProviderEntry> = { fakenoresume: { extends: "acp", label: "Fake without resume", command: [process.execPath, FAKE_PROVIDER_MAIN] } };
 
   beforeAll(async () => {
     fakeArgs = ["--sessions", join(process.env.PASEO_BRIDGE_TEST_BASE!, "fake-sessions.json")];
-    daemon = await startScratchDaemon({ fakeArgs });
+    daemon = await startScratchDaemon({ fakeArgs, providers });
     home = daemon.home;
     port = daemon.port;
     cwd = join(process.env.PASEO_BRIDGE_TEST_BASE!, "work");
@@ -66,7 +69,7 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
   async function restart(): Promise<number> {
     const started = Date.now();
     await daemon.stop({ keepHome: true });
-    daemon = await startScratchDaemon({ home, port, fakeArgs });
+    daemon = await startScratchDaemon({ home, port, fakeArgs, providers });
     return Date.now() - started;
   }
 
@@ -136,4 +139,36 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
     );
     console.log(client.stderr.split("\n").filter((line) => /restored|recovered|reset|recovery|cut/.test(line)).join("\n"));
   }, 180_000);
+
+  test("Provider without resume, Unreadable after a restart: timeline_reset unreadable with a message naming the provider, then session_unreadable for prompt and load", async () => {
+    const m = await mobile();
+    const agentId = await m.create(cwd, "fakenoresume/default", "no resume");
+    await m.watch(agentId);
+    await m.prompt(agentId, "hello");
+    await turnEnds(m, agentId, 1);
+    const client = bridge();
+    await client.initialize();
+    await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await restart();
+    await client.waitFor(() => (states(client).includes("connected") ? true : undefined), 90_000, "connected after the restart");
+    const reset = await client.waitFor(
+      () => client.notifications("_paseo/timeline_reset").map((n) => n.params as { sessionId: string; reason: string; message?: string }).find((p) => p.sessionId === agentId && p.reason === "unreadable"),
+      60_000,
+      "the unreadable reset",
+    );
+    console.log(`unreadable reset: ${JSON.stringify(reset)}`);
+    expect(reset.message).toStartWith("Paseo restarted and cannot reopen this session: Fake without resume cannot resume sessions (");
+    const error = await caught(client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "after" }] }));
+    console.log(`prompt after the restart: ${error.message} ${JSON.stringify(error.data)}`);
+    expect(error.code).toBe(-32603);
+    expect(error.data).toEqual({ paseo: { error: "session_unreadable", target: `127.0.0.1:${port}` } });
+    expect(error.message).toStartWith("Paseo restarted and cannot reopen this session");
+    expect(error.message).toContain("Fake without resume");
+    const other = bridge();
+    await other.initialize();
+    const load = await caught(other.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] }));
+    console.log(`load after the restart: ${load.message} ${JSON.stringify(load.data)}`);
+    expect(load.data).toEqual({ paseo: { error: "session_unreadable", target: `127.0.0.1:${port}` } });
+    expect(load.message).toContain("Fake without resume");
+  }, 240_000);
 });

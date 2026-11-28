@@ -22,6 +22,10 @@ import {
   type PromptResponse,
   type ResumeSessionRequest,
   type ResumeSessionResponse,
+  type SetSessionConfigOptionRequest,
+  type SetSessionConfigOptionResponse,
+  type SetSessionModeRequest,
+  type SetSessionModeResponse,
 } from "@agentclientprotocol/sdk";
 import type { Daemon } from "./daemon.ts";
 import type { DebugLog } from "./log.ts";
@@ -52,6 +56,12 @@ export interface SessionHandler {
   resumeSession(params: ResumeSessionRequest, context: BridgeContext): Promise<ResumeSessionResponse>;
   prompt(params: PromptRequest, context: BridgeContext): Promise<PromptResponse>;
   cancel(params: CancelNotification, context: BridgeContext): Promise<void>;
+  /** `session/set_config_option`: answers the full rebuilt list. */
+  setConfigOption?(params: SetSessionConfigOptionRequest, context: BridgeContext): Promise<SetSessionConfigOptionResponse>;
+  /** `session/set_mode`. */
+  setMode?(params: SetSessionModeRequest, context: BridgeContext): Promise<SetSessionModeResponse>;
+  /** `_paseo/providers/list`. */
+  listProviders?(context: BridgeContext): Promise<Record<string, unknown>>;
   /** The daemon connection was given up on (credentials refused): fail every open prompt with `error` and forget the dead handles. */
   givenUp?(error: RequestError, context: BridgeContext): void;
   /** Called after a daemon-needing method has its live connection: binds the sessions of a given-up connection to it. */

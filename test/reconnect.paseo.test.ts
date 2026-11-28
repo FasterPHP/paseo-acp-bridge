@@ -127,7 +127,7 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     [5000, "fake-slow4", "hello", 120_000],
     [40_000, "fake-slow15", "please use tools", 240_000],
   ] as const) {
-    test(`a ${cutMs / 1000} s cut mid-turn while mobile completes it and runs another: reconnecting, connected, and exactly the conversation of a fresh load`, async () => {
+    test(`Ended during a cut: a ${cutMs / 1000} s cut mid-turn while mobile completes it and runs another: reconnecting, connected, exactly the conversation of a fresh load, the ends learnt after it recovered`, async () => {
       const run = await cutMidTurn({ provider, cutMs, secondPrompt });
       console.log(`${cutMs / 1000} s cut: ${JSON.stringify(run.timing)}; states ${run.states.map((s) => s.state).join(", ")}; turns ${turns(run.client, run.agentId).join(", ")}`);
       expect(run.timing.bothDuringCut).toBe(true);
@@ -141,8 +141,12 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
       console.log(`${cutMs / 1000} s cut: received ${run.received.length} updates (${got.length} items), fresh load ${run.fresh.length} updates (${want.length} items)`);
       expect(got).toEqual(want);
       // The turn ends learnt after the reconnect say so.
-      const ends = run.client.notifications("_paseo/turn").map((n) => n.params as { state: string; recovered?: boolean });
-      expect(ends.filter((n) => n.recovered === true).length).toBeGreaterThanOrEqual(2);
+      const ends = run.client
+        .notifications("_paseo/turn")
+        .map((n) => n.params as { sessionId: string; state: string; origin: string; recovered?: boolean })
+        .filter((n) => n.sessionId === run.agentId)
+        .map((n) => `${n.state}:${n.origin}${n.recovered === true ? ":recovered" : ""}`);
+      expect(ends).toEqual(["started:self", "completed:self:recovered", "started:other:recovered", "completed:other:recovered"]);
       // Each tool call announced once.
       const firsts = run.received.flatMap((u) => (u.update.sessionUpdate === "tool_call" ? [u.update.toolCallId] : []));
       expect(new Set(firsts).size).toBe(firsts.length);

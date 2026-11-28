@@ -48,6 +48,7 @@
 //   --commands          send `available_commands_update` after `session/new` (`review` with an
 //                       input hint, `plan`), and after each turn a list with one more command
 //                       (`after-turn-<n>`)
+//   --static-commands   the same commands after `session/new`, `session/load` and each turn, unchanged
 //   --close             advertise `sessionCapabilities.close` and accept `session/close`
 //   --log-methods       also log the method of every request and notification received
 //                       (`rpc` events), including those the SDK answers itself
@@ -86,12 +87,13 @@ interface Options {
   discovery?: DiscoveryShape;
   modelPrefix: string;
   commands: boolean;
+  staticCommands: boolean;
   close: boolean;
   logMethods: boolean;
 }
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { slowSeconds: 20, commands: false, close: false, logMethods: false, modelPrefix: "fake" };
+  const options: Options = { slowSeconds: 20, commands: false, staticCommands: false, close: false, logMethods: false, modelPrefix: "fake" };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (): string => {
@@ -107,6 +109,7 @@ function parseOptions(argv: string[]): Options {
       if (shape !== "legacy" && shape !== "config" && shape !== "rich") throw new Error(`fake-provider: --discovery is legacy, config or rich, not ${shape}`);
       options.discovery = shape;
     } else if (arg === "--model-prefix") options.modelPrefix = value(); else if (arg === "--commands") options.commands = true;
+    else if (arg === "--static-commands") options.staticCommands = true;
     else if (arg === "--close") options.close = true;
     else if (arg === "--log-methods") options.logMethods = true;
     else throw new Error(`fake-provider: unknown option ${arg}`);
@@ -334,11 +337,12 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
     return current;
   };
   const advertiseCommands = (sessionId: string): void => {
-    if (!options.commands) return;
+    if (!options.commands && !options.staticCommands) return;
+    const availableCommands = fakeCommands(options.staticCommands ? 0 : (finishedTurns.get(sessionId) ?? 0));
     // After the answer that names the session, as a real agent does.
     setTimeout(() => {
       void conn
-        .sessionUpdate({ sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: fakeCommands(finishedTurns.get(sessionId) ?? 0) } })
+        .sessionUpdate({ sessionId, update: { sessionUpdate: "available_commands_update", availableCommands } })
         .catch(() => undefined);
     }, 10);
   };

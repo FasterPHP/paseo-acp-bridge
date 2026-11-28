@@ -51,14 +51,15 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     expect([...times].sort().reverse()).toEqual(times);
   }, 60_000);
 
-  test("new session with the default provider, and none without one", async () => {
+  test("new session with the default provider, created by its first prompt, and none without one", async () => {
     const dir = join(h.cwd, "new");
     mkdirSync(dir, { recursive: true });
     const client = h.bridge();
     await client.initialize();
     const created = await client.connection.newSession({ cwd: dir, mcpServers: [] });
     const meta = (created._meta as { paseo: Record<string, any> }).paseo;
-    expect(meta).toMatchObject({ agentId: created.sessionId, provider: "fake", runtime: { provider: "fake", label: "Fake" } });
+    expect(meta).toMatchObject({ agentId: created.sessionId, provider: "fake", status: "new", runtime: { provider: "fake", label: "Fake" } });
+    await client.connection.prompt({ sessionId: created.sessionId, prompt: [{ type: "text", text: "hello" }] });
     const agent = (await h.mobile.api.agents.ref(created.sessionId).refresh())!.agent;
     expect(agent.provider).toBe("fake");
     expect(agent.cwd).toBe(dir);
@@ -72,6 +73,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     expect(error.message).toContain("fake");
     // _meta.paseo.provider names it without --provider.
     const named = await bare.connection.newSession({ cwd: dir, mcpServers: [], _meta: { paseo: { provider: "fake-slow4" } } });
+    await bare.connection.prompt({ sessionId: named.sessionId, prompt: [{ type: "text", text: "hello" }] });
     expect((await h.mobile.api.agents.ref(named.sessionId).refresh())!.agent.provider).toBe("fake-slow4");
   }, 60_000);
 
@@ -81,7 +83,8 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
     const response = await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "please use tools" }] });
     expect(response.stopReason).toBe("end_turn");
-    const updates = client.updates(sessionId);
+    // The config and command updates that follow a creation are left out here (they have their own tests).
+    const updates = client.updates(sessionId).filter((u) => !["config_option_update", "current_mode_update", "available_commands_update"].includes(u.update.sessionUpdate));
     console.log(`tools prompt updates: ${kinds(updates).join(", ")}`);
     expect(kinds(updates)).not.toContain("user_message_chunk");
     expect(kinds(updates)).toEqual(["agent_thought_chunk", "tool_call", "tool_call", "tool_call", "plan", "agent_message_chunk"]);
