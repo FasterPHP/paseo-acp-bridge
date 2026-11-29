@@ -12,10 +12,12 @@
 //     * a snapshot with no thought level asked for (`thinkingOptionId` null) whose
 //       `effectiveThinkingOptionId` is set: the provider reports a current level, so it is
 //       settable for that model; one whose effective level is null while discovery lists levels
-//       for the model: not settable;
+//       for the model: not settable. A seeded `true` is never overridden by this rule (Claude's
+//       snapshot has a null effective level right after creation although its setter works);
 //     * a setter that resolves and whose refreshed snapshot shows the value: settable;
 //     * a refusal with Paseo's "no route" text (`<provider> does not expose ACP mode switching`,
-//       `... model selection`, `... thought-level selection`): not settable.
+//       `... model selection`, `... thought-level selection`): not settable. This is the only
+//       thing that can turn a seeded `true` into `false`.
 //   An option nothing is known about yet is offered; a refusal fails the set with
 //   `config_rejected` and drops the option from that provider's (and model's) later lists.
 import type { SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk";
@@ -64,7 +66,10 @@ export const CONFIG_OPTION_IDS: readonly ConfigOptionId[] = ["model", "mode", "t
  * `thought_level` may be given per model. Probes of real providers fill this in; the bridge learns
  * the rest at run time.
  */
-export const KNOWN_SETTABILITY: Readonly<Record<string, { readonly mode?: boolean; readonly model?: boolean; readonly thought_level?: boolean | Readonly<Record<string, boolean>> }>> = {};
+export const KNOWN_SETTABILITY: Readonly<Record<string, { readonly mode?: boolean; readonly model?: boolean; readonly thought_level?: boolean | Readonly<Record<string, boolean>> }>> = {
+  // Claude's three setters work through Paseo's adapter, per model wherever discovery lists levels.
+  claude: { mode: true, model: true, thought_level: true },
+};
 
 /** Paseo's refusal when a provider has no route for an option. */
 export const NO_ROUTE = /does not expose ACP (mode switching|model selection|thought-level selection)/;
@@ -81,14 +86,16 @@ export class Settability {
     return option === "thought_level" ? `${provider}\u0000${option}\u0000${model ?? ""}` : `${provider}\u0000${option}`;
   }
 
-  /** `true`, `false`, or undefined when nothing is known. */
-  get(provider: string, option: "mode" | "model" | "thought_level", model: string | null = null): boolean | undefined {
-    const learnt = this.learnt.get(this.key(provider, option, model));
-    if (learnt !== undefined) return learnt;
+  private seeded(provider: string, option: "mode" | "model" | "thought_level", model: string | null): boolean | undefined {
     const seeded = this.seed[provider]?.[option];
     if (typeof seeded === "boolean") return seeded;
     if (seeded !== undefined && model !== null && typeof seeded[model] === "boolean") return seeded[model];
     return undefined;
+  }
+
+  /** `true`, `false`, or undefined when nothing is known. */
+  get(provider: string, option: "mode" | "model" | "thought_level", model: string | null = null): boolean | undefined {
+    return this.learnt.get(this.key(provider, option, model)) ?? this.seeded(provider, option, model);
   }
 
   set(provider: string, option: "mode" | "model" | "thought_level", model: string | null, settable: boolean): void {
@@ -101,6 +108,8 @@ export class Settability {
     if (model === null || catalog === undefined) return;
     const levels = catalog.models.find((candidate) => candidate.id === model)?.thinkingOptions ?? [];
     if (levels.length === 0 || (snapshot.thinkingOptionId ?? null) !== null) return;
+    // What is known in advance wins over a snapshot: only a "no route" refusal can undo a seeded true.
+    if (this.seeded(provider, "thought_level", model) === true) return;
     this.set(provider, "thought_level", model, (snapshot.effectiveThinkingOptionId ?? null) !== null);
   }
 
@@ -256,4 +265,26 @@ export function valueOf(values: ConfigValues, option: ConfigOptionId): string | 
     case "auto_accept":
       return values.autoAccept;
   }
+}
+
+/**
+ * The agent config a first prompt creates the agent with. The mode is passed whenever the bridge
+ * showed one (the client's choice, else the provider's default mode, which Claude's snapshot gives
+ * as `auto` although an agent made without a mode starts in `default`), so the mode shown before
+ * the first prompt is the mode the agent has.
+ */
+export function creationConfig(
+  catalog: ProviderCatalog,
+  values: ConfigValues,
+  chosen: ReadonlySet<ConfigOptionId>,
+  settability: Settability,
+): { provider: string; modeId?: string; thinkingOptionId?: string; options?: { auto_accept: true } } {
+  const modeShown = values.mode !== null && catalog.modes.some((mode) => mode.id === values.mode) && settability.get(catalog.provider, "mode") !== false;
+  const thinkingKnown = settability.get(catalog.provider, "thought_level", values.model);
+  return {
+    provider: `${catalog.provider}/${values.model ?? "default"}`,
+    ...(values.mode !== null && (chosen.has("mode") || modeShown) ? { modeId: values.mode } : {}),
+    ...(chosen.has("thought_level") && values.thinking !== null && thinkingKnown !== false ? { thinkingOptionId: values.thinking } : {}),
+    ...(chosen.has("auto_accept") && values.autoAccept ? { options: { auto_accept: true as const } } : {}),
+  };
 }

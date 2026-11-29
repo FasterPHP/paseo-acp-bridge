@@ -1,6 +1,6 @@
 // The config options built from discovery, and what `Settability` learns.
 import { describe, expect, test } from "bun:test";
-import { buildConfigOptions, buildModes, chooseValue, defaultValues, NO_ROUTE, Settability, valuesOf, type ProviderCatalog } from "../src/config-options.ts";
+import { buildConfigOptions, buildModes, chooseValue, creationConfig, defaultValues, NO_ROUTE, Settability, valuesOf, type ProviderCatalog } from "../src/config-options.ts";
 import { decodeCursor, encodeCursor, sessionMeta } from "../src/session-handler.ts";
 
 const catalog: ProviderCatalog = {
@@ -74,6 +74,22 @@ describe("config options", () => {
     expect(asked.get("fake", "thought_level", "deep")).toBeUndefined();
   });
 
+  test("Claude's null effective level right after creation keeps the thought level offered; the fake's legacy shape still drops it", () => {
+    const claude: ProviderCatalog = { ...catalog, provider: "claude", label: "Claude" };
+    const settability = new Settability();
+    settability.observe("claude", claude, { model: "deep", thinkingOptionId: null, effectiveThinkingOptionId: null });
+    expect(settability.get("claude", "thought_level", "deep")).toBe(true);
+    const deep = chooseValue(claude, defaultValues(claude), "model", "deep");
+    expect(ids(buildConfigOptions(claude, deep, settability, { booleans: false }))).toEqual(["model", "mode", "thought_level"]);
+    // Only a no-route refusal turns a seeded true off.
+    expect(settability.refused("claude", "thought_level", "deep", "claude does not expose ACP thought-level selection")).toBe(true);
+    expect(settability.get("claude", "thought_level", "deep")).toBe(false);
+    // The fake has no seed: unchanged.
+    const legacy = new Settability();
+    legacy.observe("fake", catalog, { model: "deep", thinkingOptionId: null, effectiveThinkingOptionId: null });
+    expect(legacy.get("fake", "thought_level", "deep")).toBe(false);
+  });
+
   test("Settability learns from Paseo's no-route refusals only, and takes a seed per provider", () => {
     const settability = new Settability();
     expect(settability.refused("fake", "thought_level", "deep", "Invalid params")).toBe(false);
@@ -90,6 +106,33 @@ describe("config options", () => {
 
   test("values of a snapshot", () => {
     expect(valuesOf({ model: "deep", currentModeId: "ask", thinkingOptionId: null, effectiveThinkingOptionId: "high", options: { auto_accept: true } })).toEqual({ model: "deep", mode: "ask", thinking: "high", autoAccept: true });
+  });
+});
+
+describe("creation parameters", () => {
+  const claude: ProviderCatalog = { ...catalog, provider: "claude", defaultMode: "auto", modes: [{ id: "default", label: "Always Ask" }, { id: "auto", label: "Auto" }] };
+
+  test("the mode shown before the first prompt is passed at creation, though the client chose nothing", () => {
+    const values = defaultValues(claude);
+    expect(values.mode).toBe("auto");
+    expect(creationConfig(claude, values, new Set(), new Settability())).toEqual({ provider: "claude/fast", modeId: "auto" });
+  });
+
+  test("a chosen mode is passed; with no mode shown nothing is passed", () => {
+    const chosen = chooseValue(claude, defaultValues(claude), "mode", "default");
+    expect(creationConfig(claude, chosen, new Set(["mode"]), new Settability()).modeId).toBe("default");
+    expect(creationConfig(catalog, defaultValues(catalog), new Set(), new Settability())).toEqual({ provider: "fake/fast" });
+    // A mode the bridge did not show (not settable) is not passed either.
+    const refused = new Settability();
+    refused.set("claude", "mode", null, false);
+    expect(creationConfig(claude, defaultValues(claude), new Set(), refused)).toEqual({ provider: "claude/fast" });
+  });
+
+  test("a thought level and auto accept are passed only when chosen", () => {
+    const deep = chooseValue(claude, defaultValues(claude), "model", "deep");
+    expect(creationConfig(claude, deep, new Set(), new Settability()).thinkingOptionId).toBeUndefined();
+    const high = chooseValue(claude, deep, "thought_level", "low");
+    expect(creationConfig(claude, high, new Set(["thought_level"]), new Settability()).thinkingOptionId).toBe("low");
   });
 });
 

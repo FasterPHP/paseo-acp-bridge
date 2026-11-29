@@ -34,6 +34,7 @@ import {
   buildConfigOptions,
   buildModes,
   chooseValue,
+  creationConfig,
   CONFIG_OPTION_IDS,
   defaultValues,
   offered,
@@ -576,13 +577,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     entry.creating = true;
     const session = open(entry.sessionId, context, entry.provider, entry.catalog, entry.values, placement.kind === "workspace" ? placement.workspace : null);
     const values = entry.values;
-    const thinkingKnown = settability.get(entry.provider, "thought_level", values.model);
-    const config = {
-      provider: `${entry.provider}/${values.model ?? "default"}`,
-      ...(entry.chosen.has("mode") && values.mode !== null ? { modeId: values.mode } : {}),
-      ...(entry.chosen.has("thought_level") && values.thinking !== null && thinkingKnown !== false ? { thinkingOptionId: values.thinking } : {}),
-      ...(entry.chosen.has("auto_accept") && values.autoAccept ? { options: { auto_accept: true } } : {}),
-    };
+    const config = creationConfig(entry.catalog, values, entry.chosen, settability);
     let answered: Promise<PromptResponse>;
     try {
       ({ answered } = await session.sendCreating(async (clientMessageId) => {
