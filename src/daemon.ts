@@ -42,8 +42,14 @@ export function startCommand(target: Target, env: Env = process.env): string | u
 }
 
 /** The message for a daemon-needing method while the daemon is unreachable. */
-export function unreachableMessage(target: Target, command: string | undefined, reconnecting = false): string {
+export function unreachableMessage(target: Target, command: string | undefined, reconnecting = false, context: { platform?: string; env?: Env } = {}): string {
   const where = describeTarget(target);
+  // The default home on macOS: Paseo Desktop owns it, and the bare command starts it (no `--home`).
+  if (!reconnecting && target.kind === "home" && target.isDefault && (context.platform ?? process.platform) === "darwin") {
+    const home = (context.env ?? process.env).HOME;
+    const shown = home !== undefined && home !== "" && (target.home === home || target.home.startsWith(`${home}/`)) ? `~${target.home.slice(home.length)}` : target.home;
+    return `Paseo is not running (home ${shown}); open Paseo Desktop, or start it with: \`paseo daemon start\``;
+  }
   if (reconnecting) return `Lost the connection to Paseo (${where}); reconnecting, try again shortly`;
   if (target.kind === "host") return `Paseo is not reachable (${where}); check the host and that its daemon is running`;
   return command ? `Paseo is not running (${where}); start it with: \`${command}\`` : `Paseo is not running (${where})`;
@@ -295,7 +301,7 @@ export class Daemon {
 
   /** `daemon_unreachable`; while the SDK reconnects (and `reconnecting` allows) it says the connection is lost. */
   unreachableError(reconnecting = this.current !== null && this.statusValue === "reconnecting") {
-    return bridgeError("daemon_unreachable", unreachableMessage(this.target, this.startCommand, reconnecting), describeTarget(this.target));
+    return bridgeError("daemon_unreachable", unreachableMessage(this.target, this.startCommand, reconnecting, { env: this.env }), describeTarget(this.target));
   }
 
   /** `_meta.paseo.daemon`. */

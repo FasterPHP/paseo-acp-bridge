@@ -181,6 +181,18 @@ describe("Methods that need the daemon fail readably while it is unreachable", (
     }
   });
 
+  test("the default home on macOS: open Paseo Desktop or run the bare command, with ~ for the home; Linux and other homes unchanged", () => {
+    const env = { HOME: "/Users/m" };
+    const home: Target = { kind: "home", home: "/Users/m/.paseo", isDefault: true, source: "default" };
+    const mac = (target: Target) => unreachableMessage(target, startCommand(target, env), false, { platform: "darwin", env });
+    expect(mac(home)).toBe("Paseo is not running (home ~/.paseo); open Paseo Desktop, or start it with: `paseo daemon start`");
+    expect(startCommand(home, env)).toBe("paseo daemon start --home /Users/m/.paseo");
+    expect(unreachableMessage(home, startCommand(home, env), false, { platform: "linux", env })).toBe("Paseo is not running (home /Users/m/.paseo); start it with: `paseo daemon start --home /Users/m/.paseo`");
+    const other: Target = { kind: "home", home: "/tmp/p1", isDefault: false, source: "environment" };
+    expect(mac(other)).toBe("Paseo is not running (home /tmp/p1); start it with: `paseo daemon start --home /tmp/p1`");
+    expect(unreachableMessage(home, undefined, true, { platform: "darwin", env })).toBe("Lost the connection to Paseo (home /Users/m/.paseo); reconnecting, try again shortly");
+  });
+
   test("messages by target", () => {
     const home: Target = { kind: "home", home: "/tmp/p1", isDefault: false, source: "environment" };
     expect(unreachableMessage(home, startCommand(home, { HOME: "/nowhere" }))).toBe("Paseo is not running (home /tmp/p1); start it with: `paseo daemon start --home /tmp/p1`");
