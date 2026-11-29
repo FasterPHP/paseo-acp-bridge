@@ -109,18 +109,25 @@ export function processIo(): ImportCommandIo {
     stdout: (text) => void process.stdout.write(text),
     stderr: (text) => void process.stderr.write(text),
     isTerminal: process.stdin.isTTY === true,
-    ask: (question) =>
-      new Promise((resolve) => {
-        const reader = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
-        process.stderr.write(question);
-        reader.once("line", (line) => {
-          reader.close();
-          resolve(line);
-        });
-        reader.once("close", () => resolve(""));
-      }),
+    ask: (question) => askLine(question, process.stdin, process.stderr),
     cwd: process.cwd(),
   };
+}
+
+/**
+ * Writes the question and resolves with the first line read, or with "" when the input ends first.
+ * The line is resolved before the reader is closed, since closing fires the end handler at once.
+ */
+export function askLine(question: string, input: NodeJS.ReadableStream, output: NodeJS.WritableStream): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = createInterface({ input, output, terminal: false });
+    output.write(question);
+    reader.once("line", (line) => {
+      resolve(line);
+      reader.close();
+    });
+    reader.once("close", () => resolve(""));
+  });
 }
 
 export function importQuestion(sessionId: string, provider: string, check: Exclude<OpenCheck, { state: "open" }>): string {

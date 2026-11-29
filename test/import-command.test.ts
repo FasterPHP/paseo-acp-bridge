@@ -172,3 +172,22 @@ describe("Import outcomes", () => {
     expect((await checkOpenSession("fake", "s1", { env: {} })).state).toBe("unknown");
   });
 });
+
+describe("the import question read from a stream", () => {
+  test("A typed answer is returned as typed, and an input that ends first answers no", async () => {
+    const { askLine } = await import("../src/import/command.ts");
+    const { PassThrough } = await import("node:stream");
+    for (const answer of ["y", "n", "yes"]) {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const reply = askLine("Import? [y/N] ", input, output);
+      input.write(`${answer}\n`);
+      expect(await reply).toBe(answer);
+      expect(String(output.read())).toBe("Import? [y/N] ");
+    }
+    const input = new PassThrough();
+    const reply = askLine("Import? [y/N] ", input, new PassThrough());
+    input.end();
+    expect(await reply).toBe("");
+  });
+});
