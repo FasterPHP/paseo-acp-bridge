@@ -113,6 +113,20 @@ describe("Persistent allow actions offered", () => {
     ]);
   });
 
+  test("A Claude request with no actions and no suggestions (an ask rule) is offered allow_once and reject_once only", () => {
+    const request: AgentPermissionRequest = {
+      id: "p5",
+      provider: "claude",
+      name: "Write",
+      kind: "tool",
+      input: { file_path: "/p/probe1.txt", content: "hi" },
+      metadata: { toolUseId: "toolu_1" },
+    } as AgentPermissionRequest;
+    const options = permissionOptions(request);
+    expect(options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
+    expect(toPaseoResponse(request, { outcome: "selected", optionId: options[0]!.optionId })).toEqual({ behavior: "allow" });
+  });
+
   test("Persistent action present: the ACP provider's allow_always option is the second of three, with its own label and ID", () => {
     const request = requested(fixture("three-turns"));
     const options = permissionOptions(request);
