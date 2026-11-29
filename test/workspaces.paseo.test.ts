@@ -1,11 +1,12 @@
-// Workspaces against a scratch daemon: local and remote targets, `_paseo/workspaces/list` and its
-// live updates, the Workspace config option, `--workspace`, the remote session list, and the
-// directories the daemon cannot open. The scratch daemon is on this machine; the remote rules are
+// Workspaces against a scratch daemon: local and remote targets, a workspace per new session (never
+// a worktree), `_paseo/workspaces/list` and its live updates, the Workspace config option (new
+// workspace, joining one, `--workspaces`), `--workspace` as a folder, the remote session list, and
+// the directories the daemon cannot open. The scratch daemon is on this machine; the remote rules are
 // tested with the bridge's test hook PASEO_ACP_BRIDGE_TEST_REMOTE=1, which classifies the target as
 // remote (there is no second machine in the sandbox, and no honest non-loopback name for 127.0.0.1;
 // the classification of real addresses is unit-tested in test/workspaces.test.ts).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import type { AcpTestClient } from "./acp-client.ts";
@@ -15,6 +16,11 @@ import { daemonTestGate, startScratchDaemon, type ScratchDaemon } from "./scratc
 
 const gate = daemonTestGate();
 const REMOTE = { PASEO_ACP_BRIDGE_TEST_REMOTE: "1" };
+const git = (cwd: string, ...args: string[]) => {
+  const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+  return result.stdout.toString().trim();
+};
 const isRoot = process.getuid?.() === 0;
 
 type Select = SessionConfigOption & { currentValue: string; options: { value: string; name: string; description?: string }[] };
@@ -70,7 +76,8 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       expect((init.agentCapabilities?._meta as any).paseo.daemon.remote).toBe(false);
       expect((init.agentCapabilities?._meta as any).paseo.extensions).toEqual(expect.arrayContaining(["workspaces"]));
       const { sessionId, configOptions } = await client.connection.newSession({ cwd, mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe("");
+      expect(workspaceOption(configOptions)?.currentValue).toBe("new");
+      expect(workspaceOption(configOptions)?.options[0]).toEqual({ value: "new", name: `New workspace in ${cwd}` });
       await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
       expect((await mobile.api.agents.ref(sessionId).refresh())!.agent.cwd).toBe(cwd);
     }, 60_000);
@@ -93,6 +100,7 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
     const before = await agentIds();
     const { sessionId, configOptions } = await client.connection.newSession({ cwd: "/home/m/elsewhere", mcpServers: [] });
     expect(workspaceOption(configOptions)?.options[0]).toEqual({ value: "", name: "No workspace chosen" });
+    expect(workspaceOption(configOptions)?.currentValue).toBe("");
     const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] }));
     expect(error.code).toBe(-32603);
     expect(error.data).toEqual({ paseo: { error: "workspace_required", target: target() } });
@@ -144,11 +152,103 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       expect(agent.cwd).toBe(libDir);
     }, 60_000);
 
-    test("the workspace of the client's cwd is selected on a new session", async () => {
+    test("A new session offers a new workspace in the client's folder first (the default), then that folder's workspaces to join", async () => {
       const client = await ready();
       const { configOptions, _meta } = await client.connection.newSession({ cwd: appDir, mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe(app.id);
-      expect((_meta as any).paseo.workspace).toEqual({ id: app.id, name: "app" });
+      const option = workspaceOption(configOptions)!;
+      expect(option.currentValue).toBe("new");
+      expect(option.options[0]).toEqual({ value: "new", name: `New workspace in ${appDir}` });
+      const joinable = option.options.slice(1);
+      expect(joinable).toEqual(expect.arrayContaining([{ value: app.id, name: "app", description: appDir }]));
+      for (const entry of joinable) expect((entry as { description?: string }).description).toBe(appDir);
+      expect((_meta as any).paseo.workspace).toBeUndefined();
+    }, 60_000);
+
+    test("Two new sessions in one folder give two workspaces, each its own, and no worktree", async () => {
+      const folder = dir("per-chat");
+      const before = (await mobile.api.workspaces.list()).entries.filter((w) => w.workspaceDirectory === folder).length;
+      const client = await ready();
+      const ids: string[] = [];
+      for (const text of ["first chat", "second chat"]) {
+        const { sessionId } = await client.connection.newSession({ cwd: folder, mcpServers: [] });
+        await client.connection.prompt({ sessionId, prompt: [{ type: "text", text }] });
+        ids.push(sessionId);
+      }
+      const agents = await Promise.all(ids.map(async (id) => (await mobile.api.agents.ref(id).refresh())!.agent));
+      expect(agents[0]!.workspaceId).not.toBe(agents[1]!.workspaceId);
+      for (const agent of agents) expect(agent.cwd).toBe(folder);
+      const after = (await mobile.api.workspaces.list()).entries.filter((w) => w.workspaceDirectory === folder);
+      expect(before).toBe(0);
+      expect(after.map((w) => w.id).sort()).toEqual(agents.map((a) => a.workspaceId!).sort());
+    }, 60_000);
+
+    test("No worktree in a git repository: sessions there make workspaces, and `git worktree list` and the branches are unchanged", async () => {
+      const repo = dir("repo");
+      git(repo, "init", "-q", "-b", "main");
+      writeFileSync(join(repo, "a.txt"), "a\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "init");
+      const before = { worktrees: git(repo, "worktree", "list"), branches: git(repo, "branch", "--list") };
+      const client = await ready();
+      const ids: string[] = [];
+      for (const text of ["in the repo", "again in the repo"]) {
+        const { sessionId } = await client.connection.newSession({ cwd: repo, mcpServers: [] });
+        await client.connection.prompt({ sessionId, prompt: [{ type: "text", text }] });
+        ids.push(sessionId);
+      }
+      await Bun.sleep(1500);
+      expect({ worktrees: git(repo, "worktree", "list"), branches: git(repo, "branch", "--list") }).toEqual(before);
+      const agents = await Promise.all(ids.map(async (id) => (await mobile.api.agents.ref(id).refresh())!.agent));
+      for (const agent of agents) expect(agent.cwd).toBe(repo);
+      expect(agents[0]!.workspaceId).not.toBe(agents[1]!.workspaceId);
+    }, 60_000);
+
+    test("Joining an existing workspace makes the agent a tab of it, and no new workspace", async () => {
+      const client = await ready();
+      const count = async () => (await mobile.api.workspaces.list()).entries.filter((w) => w.workspaceDirectory === appDir).length;
+      const before = await count();
+      const { sessionId } = await client.connection.newSession({ cwd: appDir, mcpServers: [] });
+      const set = await client.connection.setSessionConfigOption({ sessionId, configId: "workspace", value: app.id });
+      expect(workspaceOption(set.configOptions)?.currentValue).toBe(app.id);
+      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "a tab" }] });
+      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+      expect(agent.workspaceId).toBe(app.id);
+      expect(agent.cwd).toBe(appDir);
+      expect(await count()).toBe(before);
+    }, 60_000);
+
+    test("--workspaces: by default a local session lists only the workspaces of its folder; --workspaces all lists every workspace on the daemon", async () => {
+      const folderOnly = await ready();
+      const narrow = workspaceOption((await folderOnly.connection.newSession({ cwd: appDir, mcpServers: [] })).configOptions)!;
+      expect(narrow.options.some((o) => o.value === lib.id)).toBe(false);
+      const every = await ready(["--provider", "fake", "--workspaces", "all"]);
+      const wide = workspaceOption((await every.connection.newSession({ cwd: appDir, mcpServers: [] })).configOptions)!;
+      expect(wide.currentValue).toBe("new");
+      expect(wide.options).toEqual(expect.arrayContaining([{ value: lib.id, name: "lib", description: libDir }, { value: app.id, name: "app", description: appDir }]));
+      expect(wide.options.length).toBeGreaterThan(narrow.options.length);
+      const bad = await caught(Promise.resolve().then(() => ready(["--provider", "fake", "--workspaces", "some"])));
+      expect(bad).toBeDefined();
+    }, 60_000);
+
+    test("Remote: every workspace to join, a new-workspace entry for each distinct path, and nothing selected", async () => {
+      const client = await ready(["--provider", "fake"], REMOTE);
+      const option = workspaceOption((await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] })).configOptions)!;
+      expect(option.currentValue).toBe("");
+      const values = option.options.map((o) => o.value);
+      expect(values).toEqual(expect.arrayContaining([`new:${appDir}`, `new:${libDir}`, app.id, lib.id]));
+      expect(values.filter((v) => v === `new:${appDir}`)).toHaveLength(1);
+      expect(option.options.find((o) => o.value === `new:${libDir}`)?.name).toBe(`New workspace in ${libDir}`);
+    }, 60_000);
+
+    test("Remote: choosing a new workspace in a folder creates a workspace of its own there", async () => {
+      const client = await ready(["--provider", "fake"], REMOTE);
+      const { sessionId } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
+      const set = await client.connection.setSessionConfigOption({ sessionId, configId: "workspace", value: `new:${libDir}` });
+      expect(workspaceOption(set.configOptions)?.currentValue).toBe(`new:${libDir}`);
+      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "remote new" }] });
+      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+      expect(agent.cwd).toBe(libDir);
+      expect(agent.workspaceId).not.toBe(lib.id);
     }, 60_000);
 
     test("Not offered after creation: a loaded session reports its workspace and offers no other value, and refuses a change", async () => {
@@ -166,40 +266,44 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
   });
 
   describe("Workspace on the command line", () => {
-    test("By name: --workspace app against a remote target creates the agent in app", async () => {
+    test("A folder by name: --workspace app against a remote target gives each new session a new workspace in app's folder", async () => {
       const client = await ready(["--provider", "fake", "--workspace", "app"], REMOTE);
-      const { sessionId, configOptions } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe(app.id);
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
-      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
-      expect(agent.workspaceId).toBe(app.id);
-      expect(agent.cwd).toBe(appDir);
+      const made: string[] = [];
+      for (const text of ["one", "two"]) {
+        const { sessionId, configOptions } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
+        expect(workspaceOption(configOptions)?.currentValue).toBe(`new:${appDir}`);
+        await client.connection.prompt({ sessionId, prompt: [{ type: "text", text }] });
+        const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+        expect(agent.cwd).toBe(appDir);
+        expect(agent.workspaceId).not.toBe(app.id);
+        made.push(agent.workspaceId!);
+      }
+      expect(made[0]).not.toBe(made[1]);
     }, 60_000);
 
-    test("The client's folder first: --workspace app on a local target, a new session whose cwd is lib's path creates the agent in lib", async () => {
+    test("The client's folder first: --workspace app on a local target, a session whose cwd is another folder gets a new workspace there", async () => {
+      const folder = dir("srv/elsewhere");
       const client = await ready(["--provider", "fake", "--workspace", "app"]);
-      const { sessionId, configOptions } = await client.connection.newSession({ cwd: libDir, mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe(lib.id);
+      const { sessionId, configOptions } = await client.connection.newSession({ cwd: folder, mcpServers: [] });
+      expect(workspaceOption(configOptions)?.currentValue).toBe("new");
       await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
-      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
-      expect(agent.workspaceId).toBe(lib.id);
-      expect(agent.cwd).toBe(libDir);
+      expect((await mobile.api.agents.ref(sessionId).refresh())!.agent.cwd).toBe(folder);
     }, 60_000);
 
-    test("A local cwd that is no workspace takes --workspace's: --workspace app, cwd elsewhere, the agent is created in app", async () => {
+    test("A local cwd the bridge cannot read takes --workspace's folder", async () => {
       const client = await ready(["--provider", "fake", "--workspace", "app"]);
-      const { sessionId, configOptions } = await client.connection.newSession({ cwd: dir("srv/elsewhere"), mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe(app.id);
+      const { sessionId, configOptions } = await client.connection.newSession({ cwd: "/home/m/not-on-this-machine", mcpServers: [] });
+      expect(workspaceOption(configOptions)?.currentValue).toBe(`new:${appDir}`);
       await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
       const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
-      expect(agent.workspaceId).toBe(app.id);
       expect(agent.cwd).toBe(appDir);
+      expect(agent.workspaceId).not.toBe(app.id);
     }, 60_000);
 
     test("by host path: --workspace <lib's path>", async () => {
       const client = await ready(["--provider", "fake", "--workspace", libDir], REMOTE);
       const { configOptions } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
-      expect(workspaceOption(configOptions)?.currentValue).toBe(lib.id);
+      expect(workspaceOption(configOptions)?.currentValue).toBe(`new:${libDir}`);
     }, 60_000);
 
     test("Unknown: --workspace nope fails the first prompt with workspace_unavailable naming nope and the workspaces", async () => {
@@ -238,7 +342,7 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       const { sessionId } = await client.connection.newSession({ cwd: missing, mcpServers: [] });
       const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] }));
       expect(error.data).toEqual({ paseo: { error: "workspace_unavailable", target: target() } });
-      expect(error.message).toBe(`Paseo at ${target()} cannot open ${missing}: Directory not found: ${missing}`);
+      expect(error.message).toBe(`Paseo at ${target()} cannot open ${missing}: Working directory does not exist or is not a directory: ${missing}`);
       expect(await agentIds()).toEqual(before);
       expect((await mobile.api.workspaces.list()).entries.some((w) => w.workspaceDirectory === missing)).toBe(false);
     }, 60_000);
@@ -265,12 +369,12 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       await mobile.api.workspaces.open({ cwd: locked });
       chmodSync(locked, 0o000);
       try {
-        const client = await ready(["--provider", "fake", "--workspace", "locked-ws"]);
+        const client = await ready(["--provider", "fake", "--workspace", "locked-ws"], REMOTE);
         const before = await agentIds();
         const { sessionId } = await client.connection.newSession({ cwd: dir("elsewhere"), mcpServers: [] });
         const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] }));
         expect(error.data).toEqual({ paseo: { error: "workspace_unavailable", target: target() } });
-        expect(error.message).toBe(`Paseo at ${target()} could not create the session in ${locked} (the workspace locked-ws): the provider could not be started there (EACCES)`);
+        expect(error.message).toBe(`Paseo at ${target()} could not create the session in ${locked}: the provider could not be started there (EACCES)`);
         expect(await agentIds()).toEqual(before);
       } finally {
         chmodSync(locked, 0o755);

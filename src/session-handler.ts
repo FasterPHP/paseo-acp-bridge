@@ -49,7 +49,7 @@ import {
 import { bridgeError } from "./errors.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
-import { matchWorkspace, unknownWorkspaceMessage, workspaceAt, workspaceEntry, workspaceRequiredMessage, type WorkspaceEntry } from "./workspaces.ts";
+import { matchWorkspace, planWorkspaces, workspaceEntry, workspaceLabel, workspaceOptionOf, workspaceRequiredMessage, type NewFolder, type WorkspaceChoice, type WorkspaceEntry } from "./workspaces.ts";
 
 /** Agents per `agents.list` page when `PASEO_ACP_BRIDGE_PAGE_LIMIT` is not set, and the most daemon pages one `session/list` reads. */
 export const LIST_PAGE_LIMIT = 200;
@@ -156,8 +156,8 @@ export function decodeCursor(cursor: string | null | undefined): string | undefi
   throw RequestError.invalidParams({ cursor }, "The cursor is not one this bridge gave");
 }
 
-/** Where a pending session's agent is made: the client's directory, or a chosen workspace. */
-type Placement = { readonly kind: "cwd"; readonly cwd: string } | { readonly kind: "workspace"; readonly workspace: WorkspaceEntry };
+/** Where a pending session's agent is made: a new workspace in a folder, or an existing workspace as a tab. */
+type Placement = { readonly kind: "new"; readonly path: string } | { readonly kind: "workspace"; readonly workspace: WorkspaceEntry };
 
 export const WORKSPACES_CHANGED_NOTIFICATION = "_paseo/workspaces_changed";
 
@@ -166,13 +166,14 @@ interface PendingSession {
   readonly provider: string;
   /** The client's `cwd` (the host's path on a local target). */
   readonly cwd: string;
-  /** Whether the target is on this machine (a session without a workspace then uses `cwd`). */
+  /** Whether the target is on this machine. */
   readonly local: boolean;
-  /** The daemon's workspaces when the session was made, one per host path. */
+  /** The folders a new workspace can be made in, and the existing workspaces that can be joined, when the session was made. */
+  readonly newFolders: readonly NewFolder[];
   readonly workspaces: readonly WorkspaceEntry[];
-  /** The chosen workspace's ID, or "" for none. */
+  /** The chosen value: a new folder's, a workspace's ID, or "" for none (remote). */
   workspace: string;
-  /** Why the first prompt must fail when no workspace is chosen (an unknown `--workspace`). */
+  /** Why the first prompt must fail while nothing else is chosen (a `--workspace` that names nothing). */
   cliProblem: string | null;
   readonly catalog: ProviderCatalog;
   values: ConfigValues;
@@ -332,42 +333,12 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     return out;
   }
 
-  /** One entry per host path (the first by name), for the Workspace option. */
-  function onePerPath(workspaces: readonly WorkspaceEntry[]): WorkspaceEntry[] {
-    const seen = new Set<string>();
-    return workspaces.filter((workspace) => {
-      if (seen.has(workspace.path)) return false;
-      seen.add(workspace.path);
-      return true;
-    });
-  }
-
-  interface WorkspaceChoice {
-    readonly choices: readonly WorkspaceEntry[];
-    readonly selected: string;
-    /** The label of "no workspace" ("" as value), when it is a choice. */
-    readonly none?: string;
-  }
-
-  function workspaceOption(choice: WorkspaceChoice): SessionConfigOption {
-    return {
-      id: "workspace",
-      name: "Workspace",
-      type: "select",
-      currentValue: choice.selected,
-      options: [
-        ...(choice.none !== undefined ? [{ value: "", name: choice.none }] : []),
-        ...choice.choices.map((workspace) => ({ value: workspace.id, name: workspace.name, description: workspace.path })),
-      ],
-    };
-  }
-
   function pendingWorkspace(entry: PendingSession): WorkspaceChoice {
-    return { choices: entry.workspaces, selected: entry.workspace, none: entry.local ? `This directory (${entry.cwd})` : "No workspace chosen" };
+    return { newFolders: entry.newFolders, choices: entry.workspaces, selected: entry.workspace, ...(entry.local ? {} : { none: "No workspace chosen" }) };
   }
 
   function openWorkspace(config: OpenConfig): WorkspaceChoice | null {
-    return config.workspace ? { choices: [config.workspace], selected: config.workspace.id } : null;
+    return config.workspace ? { newFolders: [], choices: [config.workspace], selected: config.workspace.id } : null;
   }
 
   async function metaOf(connection: PaseoConnection, context: BridgeContext, agent: PaseoAgent): Promise<Record<string, unknown>> {
@@ -398,7 +369,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
 
   function optionsOf(context: BridgeContext, catalog: ProviderCatalog, values: ConfigValues, workspace: WorkspaceChoice | null): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
     const configOptions = buildConfigOptions(catalog, values, settability, build(context));
-    if (workspace !== null) configOptions.push(workspaceOption(workspace));
+    if (workspace !== null) configOptions.push(workspaceOptionOf(workspace));
     const modes = buildModes(catalog, values, settability, build(context));
     return { configOptions, ...(modes ? { modes } : {}) };
   }
@@ -551,23 +522,28 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   }
 
   /**
-   * Where a pending session's agent goes: the chosen workspace, else (local target) the client's
-   * directory, which the bridge checks it may read first, since Paseo opens a workspace for an
-   * unreadable directory and only fails at the provider's start (probe P5). Throws the reason when
-   * there is nowhere.
+   * Where a pending session's agent goes: the chosen workspace to join, else a new workspace in the
+   * chosen folder. On a local target the bridge checks it may read the folder first, since Paseo
+   * makes a workspace for an unreadable directory and only fails at the provider's start (probe
+   * P5). Throws the reason when there is nowhere.
    */
   function placementOf(entry: PendingSession, target: string): Placement {
     const chosen = entry.workspaces.find((workspace) => workspace.id === entry.workspace);
     if (chosen !== undefined) return { kind: "workspace", workspace: chosen };
-    if (entry.cliProblem !== null) throw bridgeError("workspace_unavailable", entry.cliProblem, target);
-    if (!entry.local) throw bridgeError("workspace_required", workspaceRequiredMessage(target), target);
-    try {
-      accessSync(entry.cwd, fsConstants.R_OK | fsConstants.X_OK);
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "EACCES" || code === "EPERM") throw bridgeError("workspace_unavailable", `Paseo at ${target} cannot open ${entry.cwd}: permission denied`, target);
+    const folder = entry.newFolders.find((candidate) => candidate.value === entry.workspace);
+    if (folder === undefined) {
+      if (entry.cliProblem !== null) throw bridgeError("workspace_unavailable", entry.cliProblem, target);
+      throw bridgeError("workspace_required", workspaceRequiredMessage(target), target);
     }
-    return { kind: "cwd", cwd: entry.cwd };
+    if (entry.local) {
+      try {
+        accessSync(folder.path, fsConstants.R_OK | fsConstants.X_OK);
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code === "EACCES" || code === "EPERM") throw bridgeError("workspace_unavailable", `Paseo at ${target} cannot open ${folder.path}: permission denied`, target);
+      }
+    }
+    return { kind: "new", path: folder.path };
   }
 
   /** The first prompt of a pending session: create the agent with it. */
@@ -582,15 +558,12 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     let answered: Promise<PromptResponse>;
     try {
       ({ answered } = await session.sendCreating(async (clientMessageId) => {
-        const where = placement.kind === "cwd" ? placement.cwd : `${placement.workspace.path} (the workspace ${placement.workspace.name})`;
-        let workspace;
+        const where = placement.kind === "new" ? placement.path : `${placement.workspace.path} (the workspace ${workspaceLabel(placement.workspace)})`;
         try {
-          workspace = placement.kind === "cwd" ? await connection.api.workspaces.open({ cwd: placement.cwd }) : connection.api.workspaces.ref(placement.workspace.id);
-        } catch (error) {
-          throw creationError(error, where, target);
-        }
-        try {
-          await workspace.agents.create({ agentId: entry.sessionId, config, prompt: text, clientMessageId });
+          // A new workspace is Paseo's own doing: `agents.create` with a `cwd` and no workspace makes one for the folder, titled from
+          // the prompt (never a worktree or branch). Joining one makes the agent a tab of it.
+          if (placement.kind === "new") await connection.api.agents.create({ agentId: entry.sessionId, cwd: placement.path, config, prompt: text, clientMessageId });
+          else await connection.api.workspaces.ref(placement.workspace.id).agents.create({ agentId: entry.sessionId, config, prompt: text, clientMessageId });
         } catch (error) {
           throw creationError(error, where, target);
         }
@@ -704,7 +677,8 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const target = host(context);
     const entry = pending.get(sessionId);
     if (entry !== undefined && !entry.creating) {
-      if (value !== "" && !entry.workspaces.some((workspace) => workspace.id === value)) {
+      const known = (value === "" && !entry.local) || entry.newFolders.some((folder) => folder.value === value) || entry.workspaces.some((workspace) => workspace.id === value);
+      if (!known) {
         throw bridgeError("config_rejected", `The workspace ${value} is not one of the workspaces of Paseo at ${target}`, target);
       }
       entry.workspace = value;
@@ -768,6 +742,8 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       // On a remote target a client path means nothing: the chosen workspace (`--workspace`) filters instead.
       let inWorkspace: WorkspaceEntry | undefined;
       if (remote && context.workspace !== undefined) inWorkspace = matchWorkspace(await allWorkspaces(connection), context.workspace);
+      // `--workspace` names a folder: every workspace at its path is in scope.
+      const folderWorkspaces = inWorkspace !== undefined ? (await allWorkspaces(connection)).filter((workspace) => workspace.path === inWorkspace!.path).map((workspace) => workspace.id) : [];
       const wanted = params.cwd && !remote ? samePath(params.cwd) : undefined;
       const provider = metaProvider(params._meta);
       let cursor = decodeCursor(params.cursor);
@@ -784,7 +760,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
           if (agent.archivedAt) continue;
           if (provider !== undefined && agent.provider !== provider) continue;
           if (wanted !== undefined && samePath(agent.cwd) !== wanted) continue;
-          if (inWorkspace !== undefined && agent.workspaceId !== inWorkspace.id && agent.cwd !== inWorkspace.path) continue;
+          if (inWorkspace !== undefined && !(agent.workspaceId !== undefined && agent.workspaceId !== null && folderWorkspaces.includes(agent.workspaceId)) && agent.cwd !== inWorkspace.path) continue;
           agents.push(agent);
         }
         next = result.pageInfo.hasMore && result.pageInfo.nextCursor ? result.pageInfo.nextCursor : undefined;
@@ -825,15 +801,17 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       }
       const sessionId = crypto.randomUUID().toLowerCase();
       const local = !context.daemon.info().remote;
-      const workspaces = onePerPath((await attempt(() => allWorkspaces(connection))) ?? []);
-      // The workspace of the client's directory, else `--workspace`'s, else none.
-      const atCwd = workspaceAt(workspaces, params.cwd);
-      const named = context.workspace !== undefined ? matchWorkspace(workspaces, context.workspace) : undefined;
-      const selected = atCwd ?? named;
-      const cliProblem = selected === undefined && context.workspace !== undefined ? unknownWorkspaceMessage(host(context), context.workspace, workspaces) : null;
-      const entry: PendingSession = { sessionId, provider, cwd: params.cwd, local, workspaces, workspace: selected?.id ?? "", cliProblem, catalog, values, chosen, creating: false };
+      const workspaces = (await attempt(() => allWorkspaces(connection))) ?? [];
+      let cwdUsable = true;
+      try {
+        accessSync(params.cwd, fsConstants.R_OK | fsConstants.X_OK);
+      } catch {
+        cwdUsable = false;
+      }
+      const plan = planWorkspaces({ cwd: params.cwd, remote: !local, cwdUsable, workspaces, named: context.workspace, scope: context.workspaceScope, target: host(context) });
+      const entry: PendingSession = { sessionId, provider, cwd: params.cwd, local, newFolders: plan.newFolders, workspaces: plan.joinable, workspace: plan.selected, cliProblem: plan.cliProblem, catalog, values, chosen, creating: false };
       pending.set(sessionId, entry);
-      context.log.log("session/new", { sessionId, provider, pending: true, workspace: selected?.id ?? null });
+      context.log.log("session/new", { sessionId, provider, pending: true, workspace: plan.selected });
       return { sessionId, ...optionsOf(context, catalog, values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
     },
 

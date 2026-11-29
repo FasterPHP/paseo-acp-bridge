@@ -8,6 +8,7 @@
 // - A workspace's host path is its `workspaceDirectory` (probe P5: also `projectRootPath` in every
 //   case observed, including a subdirectory of a git repository), falling back to
 //   `projectRootPath` when the daemon leaves the first out.
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import type { PaseoWorkspace } from "@getpaseo/client";
 import { parseHost } from "./paseo-adapter.ts";
 import type { Target } from "./target.ts";
@@ -82,14 +83,113 @@ function stripSlash(path: string): string {
   return path.length > 1 ? path.replace(/[\\/]+$/, "") : path;
 }
 
-/** The workspace `value` names: by name first, then by host path. */
+/** The workspace `value` names: by name first, then by title, then by host path. */
 export function matchWorkspace(workspaces: readonly WorkspaceEntry[], value: string): WorkspaceEntry | undefined {
-  return workspaces.find((workspace) => workspace.name === value) ?? workspaces.find((workspace) => stripSlash(workspace.path) === stripSlash(value));
+  return (
+    workspaces.find((workspace) => workspace.name === value) ??
+    workspaces.find((workspace) => workspace.title === value) ??
+    workspaces.find((workspace) => stripSlash(workspace.path) === stripSlash(value))
+  );
+}
+
+/** What a workspace is called to the user: its title (Paseo names a chat's workspace after the chat), else its name. */
+export function workspaceLabel(workspace: WorkspaceEntry): string {
+  return workspace.title ?? workspace.name;
 }
 
 /** The workspace whose host path is `path`, if one is. */
 export function workspaceAt(workspaces: readonly WorkspaceEntry[], path: string): WorkspaceEntry | undefined {
   return workspaces.find((workspace) => stripSlash(workspace.path) === stripSlash(path));
+}
+
+/** Which existing workspaces the `Workspace` option offers to join: `--workspaces`. */
+export type WorkspaceScope = "all" | "folder";
+
+/** A "new workspace in this folder" entry of the `Workspace` option. */
+export interface NewFolder {
+  /** `new` (the client's folder, locally) or `new:<path>`. */
+  readonly value: string;
+  readonly path: string;
+}
+
+/** The entries of a new session's `Workspace` option, and what is selected. */
+export interface WorkspacePlan {
+  readonly newFolders: readonly NewFolder[];
+  /** Existing workspaces to join as a tab. */
+  readonly joinable: readonly WorkspaceEntry[];
+  /** The selected value: a `NewFolder` value, a workspace ID, or "" for none (remote only). */
+  readonly selected: string;
+  /** Why the first prompt must fail while the plan's own default stands (a `--workspace` that names nothing). */
+  readonly cliProblem: string | null;
+}
+
+export interface PlanInput {
+  /** The client's `cwd`. */
+  readonly cwd: string;
+  readonly remote: boolean;
+  /** Locally: whether the bridge can read the client's `cwd`. */
+  readonly cwdUsable: boolean;
+  /** Every workspace the daemon has. */
+  readonly workspaces: readonly WorkspaceEntry[];
+  /** `--workspace`. */
+  readonly named: string | undefined;
+  /** `--workspaces`. */
+  readonly scope: WorkspaceScope;
+  readonly target: string;
+}
+
+/**
+ * Where a new session goes, and the `Workspace` option's entries (Marcus, 29 November 2026).
+ *
+ * `--workspace` names a folder (by a workspace's name, title or path; its path is used) and every
+ * new session gets a new workspace there. Locally the client's `cwd` always wins, and the folder
+ * `--workspace` names serves only when the bridge cannot read the client's `cwd` (a client in a
+ * container, say). On a remote target `--workspace` serves every new session, and is then the one
+ * folder offered; with none, one `new:<path>` entry per distinct workspace path is offered and
+ * nothing is selected, since a client's path means nothing there.
+ */
+export function planWorkspaces(input: PlanInput): WorkspacePlan {
+  const folder = input.named === undefined ? undefined : matchWorkspace(input.workspaces, input.named)?.path;
+  const unknown = input.named !== undefined && folder === undefined ? unknownWorkspaceMessage(input.target, input.named, input.workspaces) : null;
+  const here = (path: string) => (workspace: WorkspaceEntry) => stripSlash(workspace.path) === stripSlash(path);
+  if (!input.remote) {
+    const newFolders: NewFolder[] = [{ value: "new", path: input.cwd }];
+    const fallback = !input.cwdUsable && folder !== undefined;
+    if (fallback) newFolders.push({ value: `new:${folder}`, path: folder });
+    const scopePath = fallback ? folder : input.cwd;
+    return {
+      newFolders,
+      joinable: input.scope === "all" ? input.workspaces : input.workspaces.filter(here(scopePath)),
+      selected: fallback ? `new:${folder}` : "new",
+      cliProblem: !input.cwdUsable ? unknown : null,
+    };
+  }
+  if (folder !== undefined) return { newFolders: [{ value: `new:${folder}`, path: folder }], joinable: input.workspaces, selected: `new:${folder}`, cliProblem: null };
+  const paths = [...new Set(input.workspaces.map((workspace) => workspace.path))];
+  return { newFolders: paths.map((path) => ({ value: `new:${path}`, path })), joinable: input.workspaces, selected: "", cliProblem: unknown };
+}
+
+/** What the `Workspace` option lists. */
+export interface WorkspaceChoice {
+  readonly newFolders: readonly NewFolder[];
+  readonly choices: readonly WorkspaceEntry[];
+  readonly selected: string;
+  /** The label of "no workspace" ("" as value), when it is a choice (remote). */
+  readonly none?: string;
+}
+
+export function workspaceOptionOf(choice: WorkspaceChoice): SessionConfigOption {
+  return {
+    id: "workspace",
+    name: "Workspace",
+    type: "select",
+    currentValue: choice.selected,
+    options: [
+      ...(choice.none !== undefined ? [{ value: "", name: choice.none }] : []),
+      ...choice.newFolders.map((folder) => ({ value: folder.value, name: `New workspace in ${folder.path}` })),
+      ...choice.choices.map((workspace) => ({ value: workspace.id, name: workspaceLabel(workspace), description: workspace.path })),
+    ],
+  };
 }
 
 /** The message of `workspace_required`. */
@@ -100,5 +200,5 @@ export function workspaceRequiredMessage(target: string): string {
 /** The message of `workspace_unavailable` for a `--workspace` value that names no workspace. */
 export function unknownWorkspaceMessage(target: string, value: string, workspaces: readonly WorkspaceEntry[]): string {
   const known = workspaces.length === 0 ? "none" : workspaces.map((workspace) => `${workspace.name} (${workspace.path})`).join(", ");
-  return `Paseo at ${target} has no workspace named ${value} or at that path; its workspaces: ${known}`;
+  return `Paseo at ${target} has no workspace named or titled ${value}, or at that path; its workspaces: ${known}`;
 }

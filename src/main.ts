@@ -1,6 +1,6 @@
 // paseo-acp-bridge: an ACP agent over stdio for the agents of a Paseo daemon.
 //
-//   paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
+//   paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--workspaces all|folder] [--debug]
 //
 // Start-up: the target is chosen (a mistake there, such as TARGET_AMBIGUOUS, is printed to stderr
 // with exit status 2 before any input is read), detection starts at once (`initialize` waits for
@@ -15,6 +15,7 @@ import { DebugLog } from "./log.ts";
 import { createSessionHandler } from "./session-handler.ts";
 import type { SessionHandler } from "./sessions.ts";
 import { secretsOf, selectTarget, TargetError, type Target } from "./target.ts";
+import type { WorkspaceScope } from "./workspaces.ts";
 import { BRIDGE_VERSION, CLIENT_VERSION } from "./version.ts";
 
 export interface CliOptions {
@@ -22,6 +23,7 @@ export interface CliOptions {
   home?: string;
   host?: string;
   workspace?: string;
+  workspaces?: WorkspaceScope;
   debug: boolean;
   help: boolean;
   version: boolean;
@@ -31,7 +33,7 @@ export class UsageError extends Error {
   override readonly name = "UsageError";
 }
 
-export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
+export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--workspaces all|folder] [--debug]
        paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
@@ -39,7 +41,11 @@ An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP session
   --provider <id>            the Paseo provider for new sessions
   --home <dir>               the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
   --host <host>              the daemon at this host (else PASEO_HOST)
-  --workspace <name or path> the workspace for new sessions (by name, then host path)
+  --workspace <name or path> the folder for new sessions' workspaces (a workspace's name, title or host path; each new session
+                             gets its own new workspace there). Locally the client's folder comes first, and this serves
+                             only where it cannot be read; on a remote target it serves every new session
+  --workspaces all|folder    which existing workspaces the Workspace option offers to join: those of the client's folder
+                             (the default), or all the daemon has (on a remote target, always all)
   --debug                    log to stderr (also PASEO_ACP_BRIDGE_DEBUG=1)
   --version                  print the version
   --help                     print this text
@@ -75,6 +81,12 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case "--workspace":
         options.workspace = value();
         break;
+      case "--workspaces": {
+        const scope = value();
+        if (scope !== "all" && scope !== "folder") throw new UsageError(`The option \`--workspaces\` takes \`all\` or \`folder\`, not ${JSON.stringify(scope)}`);
+        options.workspaces = scope;
+        break;
+      }
       case "--debug":
         options.debug = true;
         break;
@@ -144,6 +156,7 @@ export async function main(options: MainOptions): Promise<number> {
     handler: options.handler ?? createSessionHandler(),
     ...(cli.provider !== undefined ? { defaultProvider: cli.provider } : {}),
     ...(cli.workspace !== undefined ? { workspace: cli.workspace } : {}),
+    ...(cli.workspaces !== undefined ? { workspaceScope: cli.workspaces } : {}),
     log,
     detection,
   });

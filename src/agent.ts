@@ -19,6 +19,7 @@ import { DebugLog } from "./log.ts";
 import { describeTarget } from "./target.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { BRIDGE_VERSION } from "./version.ts";
+import type { WorkspaceScope } from "./workspaces.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
 export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
@@ -36,8 +37,10 @@ export interface BridgeOptions {
   readonly daemon: Daemon;
   readonly handler: SessionHandler;
   readonly defaultProvider?: string;
-  /** `--workspace`: the workspace for every new session (by name, then host path). */
+  /** `--workspace`: a folder for new sessions (by a workspace's name, title or host path). */
   readonly workspace?: string;
+  /** `--workspaces`: which existing workspaces the Workspace option offers to join (default `folder`). */
+  readonly workspaceScope?: WorkspaceScope;
   readonly log?: DebugLog;
   /** Resolves when detection, started at start-up, is done; `initialize` waits for it. */
   readonly detection?: Promise<void>;
@@ -94,6 +97,7 @@ export function startBridge(options: BridgeOptions): Bridge {
     },
     defaultProvider: options.defaultProvider,
     workspace: options.workspace,
+    workspaceScope: options.workspaceScope ?? "folder",
     clientCapabilities: () => clientCapabilities,
     notify: async (method, params) => {
       try {

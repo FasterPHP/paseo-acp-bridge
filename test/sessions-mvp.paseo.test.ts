@@ -91,11 +91,11 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const other = await ready();
       await other.connection.loadSession({ sessionId, cwd, mcpServers: [] });
       expect(other.agentText(sessionId)).toBe("Fake reply to: hello lazy");
-      // Created through the directory's workspace: one workspace for the directory, whatever the number of sessions.
+      // A new workspace for each new session, as in Paseo Desktop: two sessions in a directory, two workspaces.
       const second = await client.connection.newSession({ cwd, mcpServers: [] });
       await client.connection.prompt({ sessionId: second.sessionId, prompt: [{ type: "text", text: "again" }] });
       const workspaces = (await mobile.api.workspaces.list()).entries.filter((workspace) => workspace.workspaceDirectory === cwd);
-      expect(workspaces).toHaveLength(1);
+      expect(workspaces).toHaveLength(2);
     }, 60_000);
 
     test("No provider: session/new fails with no_provider and lists the available providers", async () => {

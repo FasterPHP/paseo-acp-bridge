@@ -28,6 +28,7 @@ import {
   type SetSessionModeResponse,
 } from "@agentclientprotocol/sdk";
 import type { Daemon } from "./daemon.ts";
+import type { WorkspaceScope } from "./workspaces.ts";
 import type { DebugLog } from "./log.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
 
@@ -41,8 +42,10 @@ export interface BridgeContext {
   connection(): PaseoConnection;
   /** The provider for `session/new` when the request names none (`--provider`). */
   readonly defaultProvider: string | undefined;
-  /** `--workspace`: the workspace for every new session on this connection, by name then host path. */
+  /** `--workspace`: the folder for new sessions where the client's is not usable (on a remote target, every one), by a workspace's name, title or host path. */
   readonly workspace: string | undefined;
+  /** `--workspaces`: which existing workspaces the Workspace option offers to join. */
+  readonly workspaceScope: WorkspaceScope;
   /** What the client advertised in `initialize` (undefined before it). */
   clientCapabilities(): ClientCapabilities | undefined;
   /** Sends a `_paseo/*` (or other extension) notification; errors are logged, never thrown. */
