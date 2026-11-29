@@ -11,6 +11,8 @@
 // Rows are added in `ROWS` below, one per provider whose program leaves a signal that tells an open
 // session from a stale one.
 
+import { makeClaudeRow } from "./claude.ts";
+
 /** What a row needs: the environment it reads (`HOME`, `CLAUDE_CONFIG_DIR`, ...), never a client's data. */
 export interface CheckContext {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -27,8 +29,8 @@ export type OpenCheck =
 /** One provider's check. It may be asynchronous; a throw is reported as `unknown`. */
 export type CheckRow = (sessionId: string, context: CheckContext) => OpenCheck | Promise<OpenCheck>;
 
-/** The rows, by Paseo provider ID. The Claude row is added by the Claude row's own module. */
-const ROWS: Record<string, CheckRow> = {};
+/** The rows, by Paseo provider ID. */
+const ROWS: Record<string, CheckRow> = { claude: makeClaudeRow() };
 
 /** The provider IDs that have a row. */
 export function providersWithRows(): string[] {
