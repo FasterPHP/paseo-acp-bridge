@@ -31,7 +31,7 @@ export class UsageError extends Error {
   override readonly name = "UsageError";
 }
 
-export const USAGE = `usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
+export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--debug]
        paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
@@ -59,7 +59,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     const value = (): string => {
       if (inline !== undefined) return inline;
       const next = args[++i];
-      if (next === undefined) throw new UsageError(`${name} needs a value`);
+      if (next === undefined) throw new UsageError(`The option \`${name}\` needs a value`);
       return next;
     };
     switch (name) {
@@ -86,7 +86,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         options.version = true;
         break;
       default:
-        throw new UsageError(`unknown argument ${JSON.stringify(arg.startsWith("--") ? name : arg)}`);
+        throw new UsageError(`Unknown argument ${JSON.stringify(arg.startsWith("--") ? name : arg)}`);
     }
   }
   return options;

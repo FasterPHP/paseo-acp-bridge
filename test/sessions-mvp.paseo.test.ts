@@ -221,7 +221,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       await fresh.waitFor(() => configUpdates(fresh, plainDeep.sessionId).find((options) => option(options, "thought_level") === undefined), 15_000, "the list without thought_level");
       const refused = await caught(fresh.connection.setSessionConfigOption({ sessionId: plainDeep.sessionId, configId: "thought_level", value: "high" }));
       expect(refused.data).toMatchObject({ paseo: { error: "config_rejected" } });
-      expect(refused.message).toBe("thought_level cannot be set for Fake legacy");
+      expect(refused.message).toBe("Thinking is not supported by Fake legacy");
     }, 60_000);
 
     test("Changed on another client: a model change on mobile reaches the client as config_option_update", async () => {

@@ -170,6 +170,14 @@ export function offered(option: ConfigOptionId, catalog: ProviderCatalog, values
   }
 }
 
+/** The names the options show in a client (also used by messages that name an option). */
+export const OPTION_NAMES: Record<"model" | "mode" | "thought_level" | "auto_accept", string> = {
+  model: "Model",
+  mode: "Mode",
+  thought_level: "Thinking",
+  auto_accept: "Auto Accept",
+};
+
 /** The ACP config options of a session. */
 export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValues, settability: Settability, build: BuildOptions): SessionConfigOption[] {
   const options: SessionConfigOption[] = [];
@@ -177,7 +185,7 @@ export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValue
     const current = values.model ?? defaultValues(catalog).model!;
     options.push({
       id: "model",
-      name: "Model",
+      name: OPTION_NAMES.model,
       category: "model",
       type: "select",
       currentValue: current,
@@ -187,7 +195,7 @@ export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValue
   if (offered("mode", catalog, values, settability, build)) {
     options.push({
       id: "mode",
-      name: "Mode",
+      name: OPTION_NAMES.mode,
       category: "mode",
       type: "select",
       currentValue: values.mode ?? catalog.modes[0]!.id,
@@ -200,7 +208,7 @@ export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValue
     const current = values.thinking !== null && levels.some((level) => level.id === values.thinking) ? values.thinking : defaultThinking(model)!;
     options.push({
       id: "thought_level",
-      name: "Thinking",
+      name: OPTION_NAMES.thought_level,
       category: "thought_level",
       type: "select",
       currentValue: current,
@@ -208,7 +216,7 @@ export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValue
     });
   }
   if (offered("auto_accept", catalog, values, settability, build)) {
-    options.push({ id: "auto_accept", name: "Auto Accept", description: "Automatically approves permission prompts", type: "boolean", currentValue: values.autoAccept });
+    options.push({ id: "auto_accept", name: OPTION_NAMES.auto_accept, description: "Automatically approves permission prompts", type: "boolean", currentValue: values.autoAccept });
   }
   return options;
 }

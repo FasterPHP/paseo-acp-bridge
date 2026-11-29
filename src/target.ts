@@ -73,7 +73,7 @@ function describeHost(host: string): string {
   try {
     return parseHost(host).description;
   } catch {
-    throw new TargetError("TARGET_INVALID", "the daemon host is not a valid Paseo host target");
+    throw new TargetError("TARGET_INVALID", "The daemon host is not a valid Paseo host target");
   }
 }
 
@@ -85,17 +85,17 @@ function hostTarget(host: string, source: "option" | "environment"): Target {
 export function selectTarget(options: TargetOptions, env: Env = process.env): Target {
   for (const key of ["home", "host"] as const) {
     const value = options[key];
-    if (value !== undefined && value.trim() === "") throw new TargetError("TARGET_INVALID", `--${key} needs a non-empty value`);
+    if (value !== undefined && value.trim() === "") throw new TargetError("TARGET_INVALID", `The option \`--${key}\` needs a non-empty value`);
   }
   if (options.home !== undefined && options.host !== undefined) {
-    throw new TargetError("TARGET_AMBIGUOUS", "--home and --host are both given; choose one");
+    throw new TargetError("TARGET_AMBIGUOUS", "The options `--home` and `--host` are both given; choose one");
   }
   if (options.home !== undefined) return { kind: "home", home: resolve(options.home), isDefault: false, source: "option" };
   if (options.host !== undefined) return hostTarget(options.host, "option");
   const envHome = env.PASEO_HOME !== undefined && env.PASEO_HOME !== "" ? env.PASEO_HOME : undefined;
   const envHost = env.PASEO_HOST !== undefined && env.PASEO_HOST !== "" ? env.PASEO_HOST : undefined;
   if (envHome !== undefined && envHost !== undefined) {
-    throw new TargetError("TARGET_AMBIGUOUS", "PASEO_HOME and PASEO_HOST are both set; choose --home or --host explicitly");
+    throw new TargetError("TARGET_AMBIGUOUS", "The variables `PASEO_HOME` and `PASEO_HOST` are both set; choose `--home` or `--host` explicitly");
   }
   if (envHost !== undefined) return hostTarget(envHost, "environment");
   if (envHome !== undefined) return { kind: "home", home: resolve(envHome), isDefault: false, source: "environment" };

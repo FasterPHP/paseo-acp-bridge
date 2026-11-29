@@ -49,7 +49,7 @@ describe("Honest capabilities and Paseo metadata (no daemon)", () => {
     expect(main.stdout.toString()).toBe(`paseo-acp-bridge ${BRIDGE_VERSION} (@getpaseo/client 0.18.1)\n`);
     const bad = Bun.spawnSync([process.execPath, `${import.meta.dir}/../src/main.ts`, "--nope"]);
     expect(bad.exitCode).toBe(2);
-    expect(bad.stderr.toString()).toContain("unknown argument");
+    expect(bad.stderr.toString()).toContain("Unknown argument");
   });
 });
 

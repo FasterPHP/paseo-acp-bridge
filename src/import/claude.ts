@@ -28,7 +28,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { CheckContext, CheckRow, OpenCheck } from "./check.ts";
 
-export const UNRECOGNISED = "unrecognised Claude Code session file";
+export const UNRECOGNISED = "Unrecognised Claude Code session file";
 
 /** What the row asks of the machine; tests replace parts of it. */
 export interface ClaudeRowDeps {
@@ -116,7 +116,7 @@ export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
       return { state: "not_open" };
     }
     if (deps.platform !== "linux" && deps.platform !== "darwin") {
-      return { state: "unknown", reason: `paseo-acp-bridge cannot tell whether a Claude Code session is open on ${deps.platform}` };
+      return { state: "unknown", reason: `The bridge cannot tell whether a Claude Code session is open on ${deps.platform}` };
     }
     let unknown: OpenCheck | null = null;
     let recognisedFiles = 0;
@@ -141,11 +141,11 @@ export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
       if (file.sessionId !== sessionId) continue;
       const own = deps.domain();
       if (own === null) {
-        unknown ??= { state: "unknown", reason: "paseo-acp-bridge cannot work out this machine's process domain to compare with the Claude Code session file" };
+        unknown ??= { state: "unknown", reason: "The bridge cannot work out this machine's process domain to compare with the Claude Code session file" };
         continue;
       }
       if (file.pidDomain !== own) {
-        unknown ??= { state: "unknown", reason: `the Claude Code session file is from another process domain (${file.pidDomain}), so whether its process is running cannot be checked from here` };
+        unknown ??= { state: "unknown", reason: `The Claude Code session file is from another process domain (${file.pidDomain}), so whether its process is running cannot be checked from here` };
         continue;
       }
       const started = await deps.startTime(file.pid);
@@ -153,7 +153,7 @@ export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
       if (started === file.procStart.trim().replace(/\s+/g, " ")) return { state: "open", program: "Claude Code", pid: file.pid, cwd: file.cwd };
       // Linux's field 22 is probed, so another start time is a stale file. macOS's `lstart` text is
       // not: a live process whose time does not compare could be the session's, so it is not stale.
-      if (deps.platform === "darwin") unknown ??= { state: "unknown", reason: "could not compare the process start time of the Claude Code session file with the running process" };
+      if (deps.platform === "darwin") unknown ??= { state: "unknown", reason: "The bridge could not compare the process start time of the Claude Code session file with the running process" };
     }
     // No file recognised, some not: the format has probably changed.
     if (unknown === null && recognisedFiles === 0 && unrecognisedFiles > 0) return { state: "unknown", reason: UNRECOGNISED };

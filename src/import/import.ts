@@ -35,7 +35,7 @@ export interface ImportOptions {
 
 /** The refusal for an open session. */
 export function sessionOpenMessage(sessionId: string, check: Extract<OpenCheck, { state: "open" }>): string {
-  return `session ${sessionId} is open in ${check.program} (pid ${check.pid}, cwd ${check.cwd}); stop it there first`;
+  return `Session ${sessionId} is open in ${check.program} (pid ${check.pid}, cwd ${check.cwd}); stop it there first`;
 }
 
 function reasonOf(error: unknown): string {
@@ -46,14 +46,14 @@ function reasonOf(error: unknown): string {
 export async function importSession(connection: PaseoConnection, request: ImportRequest, options: ImportOptions): Promise<ImportResult> {
   const check = await checkOpenSession(request.provider, request.sessionId, options.context);
   if (check.state === "open") throw bridgeError("session_open", sessionOpenMessage(request.sessionId, check), options.target);
-  if (options.confirm && !(await options.confirm(check))) throw new ImportDeclined("the import was declined");
+  if (options.confirm && !(await options.confirm(check))) throw new ImportDeclined("The import was declined");
   try {
     const agent = await connection.importAgent({ provider: request.provider, sessionId: request.sessionId, cwd: request.cwd });
     return { sessionId: agent.id, check };
   } catch (error) {
     const reason = reasonOf(error);
     if (/already imported/i.test(reason)) {
-      throw bridgeError("already_imported", `session ${request.sessionId} is already imported into Paseo at ${options.target} (${reason})`, options.target);
+      throw bridgeError("already_imported", `Session ${request.sessionId} is already imported into Paseo at ${options.target} (${reason})`, options.target);
     }
     throw bridgeError("import_failed", `Paseo could not import session ${request.sessionId} as ${request.provider}: ${reason}`, options.target);
   }

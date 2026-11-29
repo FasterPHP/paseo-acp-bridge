@@ -136,7 +136,7 @@ describe("Methods that need the daemon fail readably while it is unreachable", (
       const meta = paseoMeta(await client.initialize());
       expect(meta.daemon).toMatchObject({ state: "unreachable", target: "127.0.0.1:16704", startCommand: "systemctl --user start paseo.service" });
       const error = await caught(client.connection.listSessions({}));
-      expect(error.message).toBe("Paseo is not running (127.0.0.1:16704); start it with: systemctl --user start paseo.service");
+      expect(error.message).toBe("Paseo is not running (127.0.0.1:16704); start it with: `systemctl --user start paseo.service`");
       expect(error.code).toBe(BRIDGE_ERROR_RPC_CODE);
       expect(error.code).not.toBe(-32000);
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: "127.0.0.1:16704" } });
@@ -153,7 +153,7 @@ describe("Methods that need the daemon fail readably while it is unreachable", (
     try {
       await client.initialize();
       const error = await caught(client.connection.listSessions({}));
-      expect(error.message).toBe(`Paseo is not running (home ${paseoHome}); start it with: paseo daemon start --home ${paseoHome}`);
+      expect(error.message).toBe(`Paseo is not running (home ${paseoHome}); start it with: \`paseo daemon start --home ${paseoHome}\``);
       expect(error.message).not.toMatch(/:\d{2,5}\b/);
       expect(error.data).toMatchObject({ paseo: { error: "daemon_unreachable" } });
     } finally {
@@ -183,9 +183,9 @@ describe("Methods that need the daemon fail readably while it is unreachable", (
 
   test("messages by target", () => {
     const home: Target = { kind: "home", home: "/tmp/p1", isDefault: false, source: "environment" };
-    expect(unreachableMessage(home, startCommand(home, { HOME: "/nowhere" }))).toBe("Paseo is not running (home /tmp/p1); start it with: paseo daemon start --home /tmp/p1");
+    expect(unreachableMessage(home, startCommand(home, { HOME: "/nowhere" }))).toBe("Paseo is not running (home /tmp/p1); start it with: `paseo daemon start --home /tmp/p1`");
     const spaced: Target = { kind: "home", home: "/tmp/my home", isDefault: false, source: "option" };
-    expect(unreachableMessage(spaced, startCommand(spaced, {}))).toBe("Paseo is not running (home /tmp/my home); start it with: paseo daemon start --home '/tmp/my home'");
+    expect(unreachableMessage(spaced, startCommand(spaced, {}))).toBe("Paseo is not running (home /tmp/my home); start it with: `paseo daemon start --home '/tmp/my home'`");
     const host: Target = { kind: "host", host: "127.0.0.1:16703", description: "tcp://127.0.0.1:16703", source: "option" };
     expect(unreachableMessage(host, undefined)).toBe("Paseo is not reachable (tcp://127.0.0.1:16703); check the host and that its daemon is running");
   });
@@ -203,7 +203,7 @@ describe("Start command shown", () => {
       const meta = paseoMeta(await client.initialize());
       expect(meta.daemon.startCommand).toBe("systemctl --user start paseo.service");
       const error = await caught(client.connection.listSessions({}));
-      expect(error.message).toEndWith("start it with: systemctl --user start paseo.service");
+      expect(error.message).toEndWith("start it with: `systemctl --user start paseo.service`");
       await caught(client.connection.newSession({ cwd: box.home, mcpServers: [] }));
       await Bun.sleep(300);
     } finally {
@@ -227,7 +227,7 @@ describe("Start command shown", () => {
       const meta = paseoMeta(await client.initialize());
       expect(meta.daemon.startCommand).toBe(`paseo daemon start --home ${paseoHome}`);
       const error = await caught(client.connection.listSessions({}));
-      expect(error.message).toEndWith(`start it with: paseo daemon start --home ${paseoHome}`);
+      expect(error.message).toEndWith(`start it with: \`paseo daemon start --home ${paseoHome}\``);
       await Bun.sleep(300);
     } finally {
       await client.close();

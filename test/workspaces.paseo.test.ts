@@ -96,7 +96,7 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
     const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] }));
     expect(error.code).toBe(-32603);
     expect(error.data).toEqual({ paseo: { error: "workspace_required", target: target() } });
-    expect(error.message).toBe(`Paseo at ${target()} is on another machine; choose a workspace for this session (the Workspace option, or --workspace <name> in the bridge's arguments)`);
+    expect(error.message).toBe(`Paseo at ${target()} is on another machine; choose a workspace for this session (the Workspace option, or \`--workspace <name>\` in the bridge's arguments)`);
     expect(await agentIds()).toEqual(before);
   }, 60_000);
 

@@ -58,8 +58,8 @@ describe("Import command", () => {
     const t = terminal(null);
     const { code, fake } = await run(["s1"], t.io);
     expect(code).toBe(2);
-    expect(t.err.join("")).toContain("--provider is required");
-    expect(t.err.join("")).toContain("usage: paseo-acp-bridge import");
+    expect(t.err.join("")).toContain("The option `--provider` is required");
+    expect(t.err.join("")).toContain("Usage: paseo-acp-bridge import");
     expect(fake.imports).toEqual([]);
     for (const bad of [[], ["--provider", "fake"], ["a", "b", "--provider", "fake"], ["a", "--provider", "fake", "--nope"]]) {
       expect((await run(bad, terminal(null).io)).code).toBe(2);
@@ -69,7 +69,7 @@ describe("Import command", () => {
   test("the command with no arguments at all, through the real entry point, exits 2", () => {
     const result = Bun.spawnSync([process.execPath, join(root, "src/main.ts"), "import"], { env: { PATH: process.env.PATH ?? "", HOME: tempDir("home") } });
     expect(result.exitCode).toBe(2);
-    expect(result.stderr.toString()).toContain("usage: paseo-acp-bridge import");
+    expect(result.stderr.toString()).toContain("Usage: paseo-acp-bridge import");
   });
 });
 
@@ -78,26 +78,26 @@ describe("Confirmation before an import", () => {
     const t = terminal("y");
     const { code, fake } = await run(["s1", "--provider", "fake"], t.io);
     expect(code).toBe(0);
-    expect(t.out.join("")).toBe("new-id\n");
+    expect(t.out.join("")).toBe("Imported session s1 from fake as Paseo agent new-id\n");
     expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/here" }]);
     expect(t.questions).toHaveLength(1);
-    expect(t.questions[0]).toContain("Import session s1 into Paseo as fake? Paseo will reopen it; nothing else should be using it. [y/N]");
+    expect(t.questions[0]).toContain("Import session s1 into Paseo from fake? Paseo will reopen it; nothing else should be using it. [y/N]");
     // The provider has no row, so the question carries the reason.
-    expect(t.questions[0]).toContain("cannot tell");
+    expect(t.questions[0]).toContain("Note: The bridge cannot tell whether fake still has this session open; make sure it is closed before you import it.\n");
     expect(fake.calls).toEqual([]);
   });
 
   test("a not_open check asks without a note, and an unknown one names the reason", async () => {
     const notOpen: OpenCheck = { state: "not_open" };
-    expect(importQuestion("s1", "claude", notOpen as never)).toBe("Import session s1 into Paseo as claude? Paseo will reopen it; nothing else should be using it. [y/N] ");
-    expect(importQuestion("s1", "claude", { state: "unknown", reason: "why" })).toStartWith("Note: why\n");
+    expect(importQuestion("s1", "claude", notOpen as never)).toBe("Import session s1 into Paseo from claude? Paseo will reopen it; nothing else should be using it. [y/N] ");
+    expect(importQuestion("s1", "claude", { state: "unknown", reason: "Why" })).toStartWith("Note: Why\n");
   });
 
   test("No terminal: nothing is imported, the message says to confirm with --yes, exit 1", async () => {
     const t = terminal(null);
     const { code, fake } = await run(["s1", "--provider", "fake", "--cwd", "/tmp/w"], t.io);
     expect(code).toBe(1);
-    expect(t.err.join("")).toContain("--yes");
+    expect(t.err.join("")).toContain("paseo-acp-bridge: Cannot ask for confirmation because the input is not a terminal; run the command in a terminal, or add `--yes` to import session s1 without asking\n");
     expect(fake.imports).toEqual([]);
   });
 
@@ -127,7 +127,7 @@ describe("Open sessions refused", () => {
       const t = terminal("y");
       const { code, fake } = await run(["s1", "--provider", "fake", "--yes"], t.io);
       expect(code).toBe(1);
-      expect(t.err.join("")).toContain("session s1 is open in Claude Code (pid 4242, cwd /tmp/w); stop it there first");
+      expect(t.err.join("")).toContain("Session s1 is open in Claude Code (pid 4242, cwd /tmp/w); stop it there first");
       expect(fake.imports).toEqual([]);
       expect(t.questions).toEqual([]);
     });
@@ -142,7 +142,7 @@ describe("Import outcomes", () => {
     const t = terminal(null);
     const { code } = await run(["s1", "--provider", "fake", "--yes"], t.io, fake);
     expect(code).toBe(1);
-    expect(t.err.join("")).toContain("already imported");
+    expect(t.err.join("")).toContain("Session s1 is already imported into Paseo");
   });
 
   test("any other refusal is import_failed with Paseo's reason", async () => {

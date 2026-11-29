@@ -76,7 +76,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       await client.initialize();
       const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
-      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: paseo daemon start --home ${daemon.home}`);
+      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: \`paseo daemon start --home ${daemon.home}\``);
     } finally {
       await client.close();
     }
@@ -135,7 +135,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       await client.waitFor(() => (connection().includes("reconnecting") ? true : undefined), 15_000, "reconnecting");
       await Bun.sleep(3000);
       const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
-      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: paseo daemon start --home ${daemon.home}`);
+      expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: \`paseo daemon start --home ${daemon.home}\``);
       expect(error.message).not.toContain("reconnecting");
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
       // The link state is the SDK's: still reconnecting, never started by the bridge.

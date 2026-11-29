@@ -94,7 +94,7 @@ export function workspaceAt(workspaces: readonly WorkspaceEntry[], path: string)
 
 /** The message of `workspace_required`. */
 export function workspaceRequiredMessage(target: string): string {
-  return `Paseo at ${target} is on another machine; choose a workspace for this session (the Workspace option, or --workspace <name> in the bridge's arguments)`;
+  return `Paseo at ${target} is on another machine; choose a workspace for this session (the Workspace option, or \`--workspace <name>\` in the bridge's arguments)`;
 }
 
 /** The message of `workspace_unavailable` for a `--workspace` value that names no workspace. */

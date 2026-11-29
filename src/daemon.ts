@@ -46,7 +46,7 @@ export function unreachableMessage(target: Target, command: string | undefined, 
   const where = describeTarget(target);
   if (reconnecting) return `Lost the connection to Paseo (${where}); reconnecting, try again shortly`;
   if (target.kind === "host") return `Paseo is not reachable (${where}); check the host and that its daemon is running`;
-  return command ? `Paseo is not running (${where}); start it with: ${command}` : `Paseo is not running (${where})`;
+  return command ? `Paseo is not running (${where}); start it with: \`${command}\`` : `Paseo is not running (${where})`;
 }
 
 /** `_meta.paseo.daemon` at initialisation. */
@@ -285,7 +285,7 @@ export class Daemon {
   /** `daemon_auth_failed`: the daemon is there and refuses the bridge's credentials. */
   authFailedError() {
     const where = describeTarget(this.target);
-    return bridgeError("daemon_auth_failed", `Paseo refused the bridge's credentials (${where}); check PASEO_PASSWORD or the home's local-credential`, where);
+    return bridgeError("daemon_auth_failed", `Paseo refused the bridge's credentials (${where}); check \`PASEO_PASSWORD\` or the home's \`local-credential\``, where);
   }
 
   /** The error for a call that finds no live connection: the credentials were refused, or the daemon is unreachable. */

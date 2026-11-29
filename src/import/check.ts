@@ -45,12 +45,12 @@ export function providersWithRows(): string[] {
 export async function checkOpenSession(provider: string, sessionId: string, context: CheckContext = { env: process.env }): Promise<OpenCheck> {
   const row = Object.hasOwn(ROWS, provider) ? ROWS[provider] : undefined;
   if (row === undefined) {
-    return { state: "unknown", reason: `paseo-acp-bridge cannot tell whether a ${provider} session is open: it has no check for that provider` };
+    return { state: "unknown", reason: `The bridge cannot tell whether ${provider} still has this session open; make sure it is closed before you import it.` };
   }
   try {
     return await row(sessionId, context);
   } catch (error) {
-    return { state: "unknown", reason: `the check for ${provider} failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { state: "unknown", reason: `The check for ${provider} failed: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 

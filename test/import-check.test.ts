@@ -21,7 +21,7 @@ describe("Open-session check", () => {
     const result = await checkOpenSession("fake", "s1", { env: {} });
     expect(result.state).toBe("unknown");
     if (result.state === "unknown") {
-      expect(result.reason).toContain("cannot tell");
+      expect(result.reason).toBe("The bridge cannot tell whether fake still has this session open; make sure it is closed before you import it.");
       expect(result.reason).toContain("fake");
     }
     expect(providersWithRows()).not.toContain("fake");

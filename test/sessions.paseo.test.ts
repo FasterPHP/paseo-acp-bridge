@@ -121,7 +121,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     console.log(`failed turn: ${error.message} ${JSON.stringify(error.data)}`);
     expect(error.code).not.toBe(-32000);
     expect(error.data).toEqual({ paseo: { error: "turn_failed" } });
-    expect(error.message).toStartWith("the turn failed: ");
+    expect(error.message).toStartWith("The turn failed: ");
     expect(error.message).toContain("fake provider failure");
     expect(turns(client, sessionId)).toEqual(["started:self", "failed:self"]);
   }, 60_000);

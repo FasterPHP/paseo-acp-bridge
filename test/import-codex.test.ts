@@ -45,7 +45,7 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
     expect(providersWithRows()).not.toContain("auggie");
     const result = await checkOpenSession("opencode", SESSION, context());
     expect(result.state).toBe("unknown");
-    if (result.state === "unknown") expect(result.reason).toContain("no check for that provider");
+    if (result.state === "unknown") expect(result.reason).toContain("cannot tell whether");
   });
 
   test("the lock path honours CODEX_HOME, else HOME/.codex", () => {

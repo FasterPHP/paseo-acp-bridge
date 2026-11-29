@@ -38,6 +38,7 @@ import {
   CONFIG_OPTION_IDS,
   defaultValues,
   offered,
+  OPTION_NAMES,
   Settability,
   valueOf,
   valuesOf,
@@ -152,7 +153,7 @@ export function decodeCursor(cursor: string | null | undefined): string | undefi
   } catch {
     // fall through
   }
-  throw RequestError.invalidParams({ cursor }, "the cursor is not one this bridge gave");
+  throw RequestError.invalidParams({ cursor }, "The cursor is not one this bridge gave");
 }
 
 /** Where a pending session's agent is made: the client's directory, or a chosen workspace. */
@@ -640,11 +641,11 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
 
   async function setOption(sessionId: string, optionId: string, value: string | boolean, context: BridgeContext): Promise<SessionConfigOption[]> {
     if (optionId === "workspace") return setWorkspace(sessionId, String(value), context);
-    if (!(CONFIG_OPTION_IDS as readonly string[]).includes(optionId)) throw RequestError.invalidParams({ configId: optionId }, `no config option ${optionId}`);
+    if (!(CONFIG_OPTION_IDS as readonly string[]).includes(optionId)) throw RequestError.invalidParams({ configId: optionId }, `There is no config option ${optionId}`);
     const option = optionId as ConfigOptionId;
     const entry = pending.get(sessionId);
     if (entry !== undefined && !entry.creating) {
-      if (!offered(option, entry.catalog, entry.values, settability, build(context))) throw bridgeError("config_rejected", `${option} cannot be set for ${entry.catalog.label ?? entry.provider}`, host(context));
+      if (!offered(option, entry.catalog, entry.values, settability, build(context))) throw bridgeError("config_rejected", `${OPTION_NAMES[option]} is not supported by ${entry.catalog.label ?? entry.provider}`, host(context));
       try {
         entry.values = chooseValue(entry.catalog, entry.values, option, value);
       } catch (error) {
@@ -655,11 +656,11 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     }
     const config = configs.get(sessionId);
     if (config === undefined || !sessions.has(sessionId)) {
-      throw RequestError.invalidParams({ sessionId }, "the session is not open on this connection: load, resume or create it first");
+      throw RequestError.invalidParams({ sessionId }, "The session is not open on this connection: load, resume or create it first");
     }
     const target = host(context);
     const label = config.catalog.label ?? config.provider;
-    if (!offered(option, config.catalog, config.values, settability, build(context))) throw bridgeError("config_rejected", `${option} cannot be set for ${label}`, target);
+    if (!offered(option, config.catalog, config.values, settability, build(context))) throw bridgeError("config_rejected", `${OPTION_NAMES[option]} is not supported by ${label}`, target);
     const connection = context.connection();
     const model = config.values.model;
     try {
@@ -704,16 +705,16 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const entry = pending.get(sessionId);
     if (entry !== undefined && !entry.creating) {
       if (value !== "" && !entry.workspaces.some((workspace) => workspace.id === value)) {
-        throw bridgeError("config_rejected", `${value} is not one of the workspaces of Paseo at ${target}`, target);
+        throw bridgeError("config_rejected", `The workspace ${value} is not one of the workspaces of Paseo at ${target}`, target);
       }
       entry.workspace = value;
       entry.cliProblem = null;
       return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)).configOptions;
     }
     if (configs.has(sessionId) && sessions.has(sessionId)) {
-      throw bridgeError("config_rejected", "a session's workspace cannot be changed after its first prompt", target);
+      throw bridgeError("config_rejected", "A session's workspace cannot be changed after its first prompt", target);
     }
-    throw RequestError.invalidParams({ sessionId }, "the session is not open on this connection: load, resume or create it first");
+    throw RequestError.invalidParams({ sessionId }, "The session is not open on this connection: load, resume or create it first");
   }
 
   /** Sends `_paseo/workspaces_changed` for a daemon change, once per distinct change, to a client that has listed. */
@@ -805,7 +806,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const names = available.providers.filter((entry) => entry.available).map((entry) => entry.provider);
       const [provider, model] = requested === undefined ? [undefined, undefined] : (requested.split("/", 2) as [string, string | undefined]);
       if (provider === undefined || !names.includes(provider)) {
-        const why = provider === undefined ? "no provider for the new session: start the bridge with --provider <id>, or give _meta.paseo.provider" : `Paseo does not offer the provider ${provider}`;
+        const why = provider === undefined ? "There is no provider for the new session: start the bridge with `--provider <id>`, or give `_meta.paseo.provider`" : `Paseo does not offer the provider ${provider}`;
         throw bridgeError("no_provider", `${why}; available: ${names.length > 0 ? names.join(", ") : "none"}`, host(context));
       }
       const catalog = withLearntMode(await catalogOf(connection, provider, params.cwd));
@@ -847,11 +848,11 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       lastContext = context;
       const entry = pending.get(params.sessionId);
       if (entry !== undefined) {
-        if (entry.creating) throw RequestError.invalidRequest({ sessionId: params.sessionId }, "a prompt is already running on this session");
+        if (entry.creating) throw RequestError.invalidRequest({ sessionId: params.sessionId }, "A prompt is already running on this session");
         return createWithPrompt(entry, promptText(params.prompt), context);
       }
       const session = sessions.get(params.sessionId);
-      if (session === undefined) throw RequestError.invalidParams({ sessionId: params.sessionId }, "the session is not open on this connection: load, resume or create it first");
+      if (session === undefined) throw RequestError.invalidParams({ sessionId: params.sessionId }, "The session is not open on this connection: load, resume or create it first");
       context.connection();
       return session.send(promptText(params.prompt));
     },

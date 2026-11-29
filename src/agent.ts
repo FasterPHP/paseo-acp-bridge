@@ -143,7 +143,7 @@ export function startBridge(options: BridgeOptions): Bridge {
       if (method === IMPORT_METHOD) {
         const { provider, sessionId, cwd } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown };
         if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
-          throw RequestError.invalidParams(undefined, "_paseo/import needs provider, sessionId and cwd, all strings");
+          throw RequestError.invalidParams(undefined, "`_paseo/import` needs provider, sessionId and cwd, all strings");
         }
         // Confirming the import is the caller's duty: the method never asks.
         return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target) })) }));

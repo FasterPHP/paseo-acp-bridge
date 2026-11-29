@@ -190,7 +190,7 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     for (const error of [early, late]) {
       expect(error.code).toBe(-32603);
       expect(error.data).toMatchObject({ paseo: { error: "turn_running" } });
-      expect(error.message).toBe("a turn started on another Paseo client is running; wait for it to end or cancel it");
+      expect(error.message).toBe("A turn started on another Paseo client is running; wait for it to end or cancel it");
     }
     await Bun.sleep(500);
     const users = h.mobile.streamEvents(agentId, "timeline").filter((e) => (e.message.event.item as { type: string }).type === "user_message");

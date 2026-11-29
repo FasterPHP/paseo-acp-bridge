@@ -31,7 +31,7 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 
 ### Import
 
-- `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` and `_paseo/import`: an open-session check, then Paseo imports the session; errors `session_open`, `already_imported` and `import_failed`.
+- `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` and `_paseo/import`: an open-session check, then Paseo imports the session and the command prints `Imported session <id> from <provider> as Paseo agent <agent id>` (`--json` prints the ID and the check); errors `session_open`, `already_imported` and `import_failed`.
 
 ### Workspaces
 

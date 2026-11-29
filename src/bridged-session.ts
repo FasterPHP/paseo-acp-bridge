@@ -59,9 +59,9 @@ export const SNAPSHOT_TIMEOUT_MS = 3000;
 export const REFETCH_TIMEOUT_MS = 15_000;
 
 export const DELIVERY_UNCONFIRMED_MESSAGE =
-  "the prompt may not have reached Paseo: the connection was lost before the daemon confirmed it, and it is not in the agent's timeline; it was not sent again";
+  "The prompt may not have reached Paseo: the connection was lost before the daemon confirmed it, and it is not in the agent's timeline; it was not sent again";
 
-export const TURN_RUNNING_MESSAGE = "a turn started on another Paseo client is running; wait for it to end or cancel it";
+export const TURN_RUNNING_MESSAGE = "A turn started on another Paseo client is running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
 export interface SessionIo {
@@ -355,7 +355,7 @@ export class BridgedSession {
       const text = error?.message ?? "unknown error";
       const diagnostic = error?.diagnostic;
       const detail = diagnostic === undefined || diagnostic.includes(text) ? (diagnostic ?? text) : `${text} (${diagnostic})`;
-      prompt.reject(bridgeError("turn_failed", `the turn failed: ${detail}`));
+      prompt.reject(bridgeError("turn_failed", `The turn failed: ${detail}`));
     }
   }
 
@@ -493,7 +493,7 @@ export class BridgedSession {
    * client message ID, so every event of the first turn arrives live. Resolves once the agent is created, with the answer that comes on that turn's end.
    */
   async sendCreating(create: (clientMessageId: string) => Promise<void>): Promise<{ readonly answered: Promise<PromptResponse> }> {
-    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
+    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "A prompt is already running on this session");
     const clientMessageId = `paseo-acp-bridge-${crypto.randomUUID()}`;
     let resolve!: (response: PromptResponse) => void;
     let reject!: (error: unknown) => void;
@@ -534,12 +534,12 @@ export class BridgedSession {
   /** `session/prompt`: the turn rule, then the send; resolves on the turn's terminal event. */
   async send(text: string): Promise<PromptResponse> {
     if (this.unreadableReason !== null) throw bridgeError("session_unreadable", unreadableMessage(this.providerLabel(), this.unreadableReason), this.target?.());
-    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
+    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "A prompt is already running on this session");
     if (await this.foreignTurnRunning()) {
       this.io.log.log("prompt refused: turn_running", { sessionId: this.sessionId, turnId: this.foreignTurnId });
       throw bridgeError("turn_running", TURN_RUNNING_MESSAGE);
     }
-    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "a prompt is already running on this session");
+    if (this.prompt !== null) throw RequestError.invalidRequest({ sessionId: this.sessionId }, "A prompt is already running on this session");
     const clientMessageId = `paseo-acp-bridge-${crypto.randomUUID()}`;
     let resolve!: (response: PromptResponse) => void;
     let reject!: (error: unknown) => void;
@@ -568,7 +568,7 @@ export class BridgedSession {
       if (this.prompt === prompt) this.prompt = null;
       // The answer may already have come (the turn ended before the send's own failure arrived).
       if (prompt.delivery === "sending" && prompt.turnId !== null) return answered;
-      throw new RequestError(-32603, `the prompt could not be sent to Paseo: ${message(error)}`);
+      throw new RequestError(-32603, `The prompt could not be sent to Paseo: ${message(error)}`);
     }
     return answered;
   }
@@ -738,7 +738,7 @@ export class BridgedSession {
       state,
       origin,
       recovered: true,
-      ...(state === "failed" ? { error: { message: "the turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
+      ...(state === "failed" ? { error: { message: "The turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
     });
   }
 

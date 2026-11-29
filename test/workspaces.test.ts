@@ -56,7 +56,7 @@ describe("choosing a workspace", () => {
   test("Unknown: the message names the value and lists the workspaces", () => {
     expect(unknownWorkspaceMessage("10.0.0.5:6767", "nope", [app, lib])).toBe("Paseo at 10.0.0.5:6767 has no workspace named nope or at that path; its workspaces: app (/srv/app), lib (/srv/lib)");
     expect(workspaceRequiredMessage("10.0.0.5:6767")).toBe(
-      "Paseo at 10.0.0.5:6767 is on another machine; choose a workspace for this session (the Workspace option, or --workspace <name> in the bridge's arguments)",
+      "Paseo at 10.0.0.5:6767 is on another machine; choose a workspace for this session (the Workspace option, or `--workspace <name>` in the bridge's arguments)",
     );
   });
 });

@@ -102,7 +102,7 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
   test("Repeat import: the same session again with --yes fails with already_imported, exit 1, and Paseo has one agent for it", async () => {
     const run = Bun.spawnSync([process.execPath, BRIDGE_MAIN, "import", sessions.A!, "--provider", "fake", "--cwd", project, "--yes"], { env: daemon.env(), timeout: 60_000 });
     expect(run.exitCode).toBe(1);
-    expect(run.stderr.toString()).toContain("already imported");
+    expect(run.stderr.toString()).toContain("is already imported into Paseo");
     expect(run.stdout.toString()).toBe("");
     expect(await agentsOf(sessions.A!)).toBe(1);
   }, 60_000);
@@ -112,7 +112,7 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     const code = await runImportCommand([sessions.B!, "--provider", "fake", "--cwd", project], t.io, daemon.env());
     expect(code).toBe(0);
     expect(t.err.join("")).toBe("");
-    const id = t.out.join("").trim();
+    const id = t.out.join("").trim().split(" ").pop()!;
     expect(id.length).toBeGreaterThan(0);
     expect(await agentsOf(sessions.B!)).toBe(1);
   }, 60_000);
