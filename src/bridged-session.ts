@@ -61,6 +61,11 @@ export const REFETCH_TIMEOUT_MS = 15_000;
 export const DELIVERY_UNCONFIRMED_MESSAGE =
   "The prompt may not have reached Paseo: the connection was lost before the daemon confirmed it, and it is not in the agent's timeline; it was not sent again";
 
+/** How long a `cancelled` end nobody asked for waits to see whether the daemon connection is lost (a daemon shutting down cancels its running turns first). */
+export const UNREQUESTED_CANCEL_HOLD_MS = 2500;
+
+export const DAEMON_STOPPED_MESSAGE = "Paseo stopped while this turn was running";
+
 export const TURN_RUNNING_MESSAGE = "A turn started on another Paseo client is running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
@@ -70,6 +75,10 @@ export interface SessionIo {
   connection(): PaseoConnection;
   notify(method: string, params: Record<string, unknown>): Promise<void>;
   readonly log: DebugLog;
+  /** Whether the daemon connection is up now (absent: assumed up). */
+  connectionUp?(): boolean;
+  /** Calls `listener` when the connection leaves `connected`; returns the way to stop. */
+  onConnectionLost?(listener: () => void): () => void;
 }
 
 interface OpenPrompt {
@@ -132,6 +141,10 @@ export interface BridgedSessionOptions {
   readonly onTurnEnd?: () => void;
   /** The daemon's target, for the data of `session_unreadable`. */
   readonly target?: () => string;
+  /** Whether the daemon connection is up now (absent: assumed up). */
+  readonly connectionUp?: () => boolean;
+  /** Calls `listener` when the connection leaves `connected`; returns the way to stop. */
+  readonly onConnectionLost?: (listener: () => void) => () => void;
 }
 
 /** The message of `session_unreadable` and of the `unreadable` reset. */
@@ -173,6 +186,8 @@ export class BridgedSession {
   private readonly onTurnEnd: (() => void) | undefined;
   private readonly target: (() => string) | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Holds of an unrequested `cancelled` end, each ending its wait (as `cancelled`) when called. */
+  private readonly held = new Set<() => void>();
   private closed = false;
 
   constructor(options: BridgedSessionOptions) {
@@ -348,8 +363,10 @@ export class BridgedSession {
     if (origin !== "self" && (prompt.turnId === null || prompt.turnId !== turnId)) return;
     this.prompt = null;
     if (state === "completed") prompt.resolve({ stopReason: "end_turn" });
-    else if (state === "cancelled") prompt.resolve({ stopReason: "cancelled" });
-    else {
+    else if (state === "cancelled") {
+      if (prompt.cancelRequested) prompt.resolve({ stopReason: "cancelled" });
+      else this.settleUnrequestedCancel(prompt);
+    } else {
       const error = params.error;
       this.io.log.log("turn failed", { sessionId: this.sessionId, turnId, code: error?.code, diagnostic: error?.diagnostic });
       const text = error?.message ?? "unknown error";
@@ -357,6 +374,44 @@ export class BridgedSession {
       const detail = diagnostic === undefined || diagnostic.includes(text) ? (diagnostic ?? text) : `${text} (${diagnostic})`;
       prompt.reject(bridgeError("turn_failed", `The turn failed: ${detail}`));
     }
+  }
+
+  /**
+   * This bridge's own turn ended `cancelled` and nobody asked for it here. A daemon that is
+   * shutting down cancels its running turns before the connection drops, so the end is held for
+   * `UNREQUESTED_CANCEL_HOLD_MS`: if the connection is lost then (or already is), the prompt fails
+   * with `turn_failed`; otherwise (another client's stop button) it resolves `cancelled`.
+   */
+  private settleUnrequestedCancel(prompt: OpenPrompt): void {
+    const fail = (): void => {
+      this.io.log.log("turn cancelled by the daemon stopping", { sessionId: this.sessionId });
+      prompt.reject(bridgeError("turn_failed", DAEMON_STOPPED_MESSAGE));
+    };
+    if (this.io.connectionUp !== undefined && !this.io.connectionUp()) {
+      fail();
+      return;
+    }
+    if (this.io.onConnectionLost === undefined) {
+      prompt.resolve({ stopReason: "cancelled" });
+      return;
+    }
+    let done = false;
+    let stop: () => void = () => undefined;
+    const timer = setTimeout(() => finish(false), UNREQUESTED_CANCEL_HOLD_MS);
+    const finish = (lost: boolean): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      this.timers.delete(timer);
+      this.held.delete(release);
+      stop();
+      if (lost) fail();
+      else prompt.resolve({ stopReason: "cancelled" });
+    };
+    const release = (): void => finish(false);
+    this.timers.add(timer);
+    this.held.add(release);
+    stop = this.io.onConnectionLost(() => finish(true));
   }
 
   /** Sends `usage_update` from the agent snapshot's `lastUsage` when it changed (Paseo puts no usage event on the timeline of an ACP provider). */
@@ -908,6 +963,7 @@ export class BridgedSession {
   /** Detach: release the subscription and timers; the agent, its turn and its requests are left as they are. */
   close(): void {
     this.closed = true;
+    for (const release of [...this.held]) release();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     for (const timer of this.timers) clearTimeout(timer);

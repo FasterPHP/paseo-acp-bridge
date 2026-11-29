@@ -450,7 +450,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const session = new BridgedSession({
       agentId,
       handle: connection.api.agents.ref(agentId),
-      io: { client: context.client, connection: () => context.connection(), notify: context.notify, log: context.log },
+      io: { client: context.client, connection: () => context.connection(), notify: context.notify, log: context.log, connectionUp: () => context.daemon.status === "connected", onConnectionLost: (listener: () => void) => context.daemon.onConnectionChange((notice) => notice.state !== "connected" && listener()) },
       pageLimit,
       sendDelayMs,
       providerLabel: () => catalog.label ?? provider,
