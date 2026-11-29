@@ -12,6 +12,7 @@
 // session from a stale one.
 
 import { makeClaudeRow } from "./claude.ts";
+import { makeCodexRow } from "./codex.ts";
 
 /** What a row needs: the environment it reads (`HOME`, `CLAUDE_CONFIG_DIR`, ...), never a client's data. */
 export interface CheckContext {
@@ -30,7 +31,7 @@ export type OpenCheck =
 export type CheckRow = (sessionId: string, context: CheckContext) => OpenCheck | Promise<OpenCheck>;
 
 /** The rows, by Paseo provider ID. */
-const ROWS: Record<string, CheckRow> = { claude: makeClaudeRow() };
+const ROWS: Record<string, CheckRow> = { claude: makeClaudeRow(), codex: makeCodexRow() };
 
 /** The provider IDs that have a row. */
 export function providersWithRows(): string[] {
