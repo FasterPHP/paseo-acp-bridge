@@ -21,13 +21,18 @@ beforeEach(() => {
   mkdirSync(join(codexHome, "thread-writer-locks"), { recursive: true });
 });
 afterEach(() => {
-  for (const child of children.splice(0)) child.kill("SIGKILL");
+  for (const child of children.splice(0)) {
+    try {
+      process.kill(-child.pid!, "SIGKILL");
+    } catch {}
+  }
   rmSync(codexHome, { recursive: true, force: true });
 });
 
 /** Holds an exclusive flock on the lock file from a child (cwd /) until killed; resolves when it holds it. */
 async function holder(): Promise<ChildProcess> {
-  const child = spawn("flock", ["-x", lockFile(), "sh", "-c", "echo held; exec sleep 60"], { cwd: "/", stdio: ["ignore", "pipe", "ignore"] });
+  // flock(1) forks the command, which inherits the locked file, so the test kills the whole group.
+  const child = spawn("flock", ["-x", lockFile(), "sh", "-c", "echo held; exec sleep 60"], { cwd: "/", stdio: ["ignore", "pipe", "ignore"], detached: true });
   children.push(child);
   await new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
   return child;
@@ -55,8 +60,9 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
     rmSync(lockFile());
     const child = await holder();
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "open", program: "Codex", pid: child.pid!, cwd: "/" });
-    child.kill("SIGKILL");
-    await new Promise((resolve) => child.on("exit", resolve));
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+    process.kill(-child.pid!, "SIGKILL");
+    await exited;
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
     rmSync(lockFile());
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });

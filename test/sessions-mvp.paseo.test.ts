@@ -232,10 +232,10 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       await mobile.connection.setAgentModel(sessionId, "fake-deep");
       const update = await client.waitFor(() => configUpdates(client, sessionId).slice(from).find((options) => option(options, "model")?.currentValue === "fake-deep"), 15_000, "the model update");
       expect(values(option(update, "thought_level"))).toEqual(["low", "high"]);
-      // A mode change also gives current_mode_update.
-      await mobile.connection.setAgentMode(sessionId, "ask");
+      // A mode change also gives current_mode_update (the agent was created in the mode shown, the first, ask).
+      await mobile.connection.setAgentMode(sessionId, "code");
       await client.waitFor(
-        () => client.updates(sessionId).find((n) => n.update.sessionUpdate === "current_mode_update" && n.update.currentModeId === "ask"),
+        () => client.updates(sessionId).find((n) => n.update.sessionUpdate === "current_mode_update" && n.update.currentModeId === "code"),
         15_000,
         "current_mode_update",
       );

@@ -279,11 +279,14 @@ export function creationConfig(
   chosen: ReadonlySet<ConfigOptionId>,
   settability: Settability,
 ): { provider: string; modeId?: string; thinkingOptionId?: string; options?: { auto_accept: true } } {
-  const modeShown = values.mode !== null && catalog.modes.some((mode) => mode.id === values.mode) && settability.get(catalog.provider, "mode") !== false;
+  // The mode shown is the known default, else the first mode, as `modeState` shows it.
+  const shown = values.mode ?? catalog.modes[0]?.id ?? null;
+  const modeShown = shown !== null && catalog.modes.some((mode) => mode.id === shown) && settability.get(catalog.provider, "mode") !== false;
   const thinkingKnown = settability.get(catalog.provider, "thought_level", values.model);
+  const modeId = chosen.has("mode") ? values.mode : modeShown ? shown : null;
   return {
     provider: `${catalog.provider}/${values.model ?? "default"}`,
-    ...(values.mode !== null && (chosen.has("mode") || modeShown) ? { modeId: values.mode } : {}),
+    ...(modeId !== null ? { modeId } : {}),
     ...(chosen.has("thought_level") && values.thinking !== null && thinkingKnown !== false ? { thinkingOptionId: values.thinking } : {}),
     ...(chosen.has("auto_accept") && values.autoAccept ? { options: { auto_accept: true as const } } : {}),
   };

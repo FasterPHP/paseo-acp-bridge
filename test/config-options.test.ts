@@ -118,10 +118,17 @@ describe("creation parameters", () => {
     expect(creationConfig(claude, values, new Set(), new Settability())).toEqual({ provider: "claude/fast", modeId: "auto" });
   });
 
+  test("with no known default the first mode, which is the one shown, is passed at creation", () => {
+    const first = catalog.modes[0]!.id;
+    expect(defaultValues(catalog).mode).toBeNull();
+    expect(creationConfig(catalog, defaultValues(catalog), new Set(), new Settability())).toEqual({ provider: "fake/fast", modeId: first });
+  });
+
   test("a chosen mode is passed; with no mode shown nothing is passed", () => {
     const chosen = chooseValue(claude, defaultValues(claude), "mode", "default");
     expect(creationConfig(claude, chosen, new Set(["mode"]), new Settability()).modeId).toBe("default");
-    expect(creationConfig(catalog, defaultValues(catalog), new Set(), new Settability())).toEqual({ provider: "fake/fast" });
+    const modeless: ProviderCatalog = { ...catalog, modes: [] };
+    expect(creationConfig(modeless, defaultValues(modeless), new Set(), new Settability())).toEqual({ provider: "fake/fast" });
     // A mode the bridge did not show (not settable) is not passed either.
     const refused = new Settability();
     refused.set("claude", "mode", null, false);
