@@ -117,8 +117,11 @@ describe("Claude sessions checked from Claude Code's session files", () => {
     fixture(777, { procStart: "Sat Nov  29 10:00:00 2026", pidDomain: "linux" });
     expect(await row(SESSION, context())).toEqual({ state: "open", program: "Claude Code", pid: 777, cwd: "/tmp/w" });
     rmSync(sessions, { recursive: true, force: true });
+    // A dead pid is not_open; a live pid whose time does not compare is unknown, never not_open.
     fixture(777, { procStart: "Sat Nov 29 11:00:00 2026", pidDomain: "linux" });
-    expect(await row(SESSION, context())).toEqual({ state: "not_open" });
+    const mismatch = await row(SESSION, context());
+    expect(mismatch.state).toBe("unknown");
+    if (mismatch.state === "unknown") expect(mismatch.reason).toContain("could not compare the process start time");
     rmSync(sessions, { recursive: true, force: true });
     fixture(778, { procStart: "Sat Nov 29 10:00:00 2026", pidDomain: "linux" });
     expect(await row(SESSION, context())).toEqual({ state: "not_open" });
@@ -155,6 +158,30 @@ describe("Claude session files the bridge cannot judge", () => {
     rmSync(sessions, { recursive: true, force: true });
     mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, "4242.json"), "{ not json");
+    expect(await row(SESSION, context())).toEqual({ state: "unknown", reason: UNRECOGNISED });
+  });
+
+  test("a stray file beside a recognised non-matching one is ignored: not_open", async () => {
+    const row = makeClaudeRow({ platform: "linux", domain: () => "linux", startTime: () => Promise.resolve("1") });
+    fixture(11, { sessionId: "another", pidDomain: "linux" });
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "stray.json"), "{ not json");
+    writeFileSync(join(sessions, "nosession.json"), JSON.stringify({ pid: 3 }));
+    expect(await row(SESSION, context())).toEqual({ state: "not_open" });
+  });
+
+  test("only unrecognised files: unknown (the format has probably changed)", async () => {
+    const row = makeClaudeRow({ platform: "linux", domain: () => "linux", startTime: () => Promise.resolve("1") });
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "a.json"), "{ not json");
+    writeFileSync(join(sessions, "b.json"), JSON.stringify({ pid: 3, sessionId: "another" }));
+    expect(await row(SESSION, context())).toEqual({ state: "unknown", reason: UNRECOGNISED });
+  });
+
+  test("a matching file that is unrecognised is unknown even beside recognised files", async () => {
+    const row = makeClaudeRow({ platform: "linux", domain: () => "linux", startTime: () => Promise.resolve("1") });
+    fixture(11, { sessionId: "another", pidDomain: "linux" });
+    fixture(12, { pidDomain: "linux", procStart: undefined });
     expect(await row(SESSION, context())).toEqual({ state: "unknown", reason: UNRECOGNISED });
   });
 

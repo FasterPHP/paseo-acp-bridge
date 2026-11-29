@@ -18,6 +18,9 @@
 //   (with an empty machine ID where the file is missing), the bare `linux` on macOS. A file of
 //   another domain is `unknown`, naming it: another PID namespace (a container, a sandbox) means
 //   the pid and start time say nothing about this machine's processes.
+// - A file that cannot be read as a session (bad JSON, no string `sessionId`) or lacks a field, and
+//   is not this session's, is ignored; but when no file in the directory is recognised and some
+//   are not, the format has probably changed and the result is `unknown`.
 // - Several files for one session: `open` wins over `unknown`, which wins over `not_open`.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
@@ -116,26 +119,26 @@ export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
       return { state: "unknown", reason: `paseo-acp-bridge cannot tell whether a Claude Code session is open on ${deps.platform}` };
     }
     let unknown: OpenCheck | null = null;
+    let recognisedFiles = 0;
+    let unrecognisedFiles = 0;
     for (const name of names.sort()) {
       let parsed: unknown;
       try {
         parsed = JSON.parse(readFileSync(join(dir, name), "utf8"));
       } catch {
-        unknown ??= { state: "unknown", reason: UNRECOGNISED };
+        unrecognisedFiles++;
         continue;
       }
-      // A file whose session ID cannot be read may be the session's: it is unrecognised, not stale.
-      const claimed = typeof parsed === "object" && parsed !== null ? (parsed as { sessionId?: unknown }).sessionId : undefined;
-      if (typeof claimed !== "string") {
-        unknown ??= { state: "unknown", reason: UNRECOGNISED };
-        continue;
-      }
-      if (claimed !== sessionId) continue;
       const file = recognised(parsed);
       if (file === null) {
-        unknown ??= { state: "unknown", reason: UNRECOGNISED };
+        unrecognisedFiles++;
+        // A file with this session's ID but a missing or wrong-typed field is judged on its own.
+        const claimed = typeof parsed === "object" && parsed !== null ? (parsed as { sessionId?: unknown }).sessionId : undefined;
+        if (claimed === sessionId) unknown ??= { state: "unknown", reason: UNRECOGNISED };
         continue;
       }
+      recognisedFiles++;
+      if (file.sessionId !== sessionId) continue;
       const own = deps.domain();
       if (own === null) {
         unknown ??= { state: "unknown", reason: "paseo-acp-bridge cannot work out this machine's process domain to compare with the Claude Code session file" };
@@ -146,10 +149,14 @@ export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
         continue;
       }
       const started = await deps.startTime(file.pid);
-      if (started !== null && started === file.procStart.trim().replace(/\s+/g, " ")) {
-        return { state: "open", program: "Claude Code", pid: file.pid, cwd: file.cwd };
-      }
+      if (started === null) continue;
+      if (started === file.procStart.trim().replace(/\s+/g, " ")) return { state: "open", program: "Claude Code", pid: file.pid, cwd: file.cwd };
+      // Linux's field 22 is probed, so another start time is a stale file. macOS's `lstart` text is
+      // not: a live process whose time does not compare could be the session's, so it is not stale.
+      if (deps.platform === "darwin") unknown ??= { state: "unknown", reason: "could not compare the process start time of the Claude Code session file with the running process" };
     }
+    // No file recognised, some not: the format has probably changed.
+    if (unknown === null && recognisedFiles === 0 && unrecognisedFiles > 0) return { state: "unknown", reason: UNRECOGNISED };
     return unknown ?? { state: "not_open" };
   };
 }
