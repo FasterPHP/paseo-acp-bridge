@@ -176,6 +176,26 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       expect(agent.cwd).toBe(appDir);
     }, 60_000);
 
+    test("The client's folder first: --workspace app on a local target, a new session whose cwd is lib's path creates the agent in lib", async () => {
+      const client = await ready(["--provider", "fake", "--workspace", "app"]);
+      const { sessionId, configOptions } = await client.connection.newSession({ cwd: libDir, mcpServers: [] });
+      expect(workspaceOption(configOptions)?.currentValue).toBe(lib.id);
+      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+      expect(agent.workspaceId).toBe(lib.id);
+      expect(agent.cwd).toBe(libDir);
+    }, 60_000);
+
+    test("A local cwd that is no workspace takes --workspace's: --workspace app, cwd elsewhere, the agent is created in app", async () => {
+      const client = await ready(["--provider", "fake", "--workspace", "app"]);
+      const { sessionId, configOptions } = await client.connection.newSession({ cwd: dir("srv/elsewhere"), mcpServers: [] });
+      expect(workspaceOption(configOptions)?.currentValue).toBe(app.id);
+      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+      expect(agent.workspaceId).toBe(app.id);
+      expect(agent.cwd).toBe(appDir);
+    }, 60_000);
+
     test("by host path: --workspace <lib's path>", async () => {
       const client = await ready(["--provider", "fake", "--workspace", libDir], REMOTE);
       const { configOptions } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
