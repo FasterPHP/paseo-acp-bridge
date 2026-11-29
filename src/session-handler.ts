@@ -802,7 +802,14 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       lastContext = context;
       const connection = context.connection();
       const requested = metaProvider(params._meta) ?? context.defaultProvider;
-      const available = (await attempt(() => connection.api.providers.listAvailable())) ?? { providers: [] as { provider: string; available: boolean }[] };
+      let available;
+      try {
+        available = await connection.api.providers.listAvailable();
+      } catch (error) {
+        // A failed call is not an empty list: say what failed. `no_provider`, since no provider can be chosen without the list
+        // (`daemon_unreachable` would tell the user to start a daemon that is running).
+        throw bridgeError("no_provider", `Paseo could not list its providers: ${message(error)}`, host(context));
+      }
       const names = available.providers.filter((entry) => entry.available).map((entry) => entry.provider);
       const [provider, model] = requested === undefined ? [undefined, undefined] : (requested.split("/", 2) as [string, string | undefined]);
       if (provider === undefined || !names.includes(provider)) {
