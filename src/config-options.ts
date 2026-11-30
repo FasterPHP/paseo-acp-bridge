@@ -1,6 +1,8 @@
 // A session's config options, built from the daemon's provider discovery and the agent's
 // snapshot, and the rule for what the bridge offers.
 //
+// - `provider` (src/session-handler.ts) lists the daemon's available providers on a new session
+//   and only the session's own once it exists; the options below follow the provider chosen.
 // - `model` from the provider's models, `mode` from its modes (also given as ACP `modes`),
 //   `thought_level` from the current model's thinking options, and `auto_accept` (Paseo's own
 //   boolean control, the only control a custom ACP provider has) for clients that advertise
@@ -41,6 +43,8 @@ export interface CatalogMode {
 export interface ProviderCatalog {
   readonly provider: string;
   readonly label?: string;
+  /** Paseo's description of the provider, when it has one. */
+  readonly description?: string;
   readonly models: readonly CatalogModel[];
   readonly modes: readonly CatalogMode[];
   /** Whether Paseo offers its `auto_accept` toggle for this provider. */
@@ -220,6 +224,42 @@ export function buildConfigOptions(catalog: ProviderCatalog, values: ConfigValue
   }
   return options;
 }
+
+/** A provider the `Provider` option offers: Paseo's ID as the value, its label as the name. */
+export interface ProviderChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+}
+
+/** What the `Provider` option of a session shows: the providers to offer and the one selected (null: none yet). */
+export interface ProviderOptionState {
+  readonly providers: readonly ProviderChoice[];
+  readonly selected: string | null;
+}
+
+/** The name of the `Provider` option's entry while no provider is chosen. */
+export const NO_PROVIDER_CHOSEN = "No provider chosen";
+
+/**
+ * The `Provider` option: a new session lists every available provider until its first prompt (with
+ * a "No provider chosen" entry selected while there is none); an open session lists only its own.
+ */
+export function providerOptionOf(state: ProviderOptionState): SessionConfigOption {
+  return {
+    id: "provider",
+    name: "Provider",
+    type: "select",
+    currentValue: state.selected ?? "",
+    options: [
+      ...(state.selected === null ? [{ value: "", name: NO_PROVIDER_CHOSEN }] : []),
+      ...state.providers.map((provider) => ({ value: provider.id, name: provider.label, ...(provider.description ? { description: provider.description } : {}) })),
+    ],
+  };
+}
+
+/** The values of a session whose provider is not chosen yet. */
+export const NO_VALUES: ConfigValues = { model: null, mode: null, thinking: null, autoAccept: false };
 
 /** ACP's `modes` for a session, when its mode is offered. */
 export function buildModes(catalog: ProviderCatalog, values: ConfigValues, settability: Settability, build: BuildOptions): SessionModeState | null {

@@ -27,7 +27,7 @@ paseo-acp-bridge --version   # paseo-acp-bridge <version> (@getpaseo/client <ver
 
 ## Using it from an ACP client
 
-The bridge is an ACP agent over stdio: an `agent_servers` entry that runs `paseo-acp-bridge`. `--provider` is the Paseo provider for new sessions (for example `claude`, `codex`, `opencode`); the target is the daemon of `PASEO_HOME` or `~/.paseo` unless `--home` or `--host` says otherwise.
+The bridge is an ACP agent over stdio: an `agent_servers` entry that runs `paseo-acp-bridge`. `--provider` is the default Paseo provider for new sessions (for example `claude`, `codex`, `opencode`); without it, a client that shows config options chooses one with the `Provider` option, so one entry covers every provider. The target is the daemon of `PASEO_HOME` or `~/.paseo` unless `--home` or `--host` says otherwise.
 
 Zed (`settings.json`):
 
@@ -66,7 +66,7 @@ paseo-acp-bridge --version | --help
 
 | Option | Meaning |
 | --- | --- |
-| `--provider <id>` | the Paseo provider for new sessions (also a client's `_meta.paseo.provider` on `session/new`) |
+| `--provider <id>` | the default Paseo provider for new sessions, selected in the `Provider` option (a client's `_meta.paseo.provider` on `session/new` comes first) |
 | `--home <dir>` | the daemon of this Paseo home (else `PASEO_HOME`, else `~/.paseo`) |
 | `--host <host>` | the daemon at this host (else `PASEO_HOST`); a home and a host given together is an error (`TARGET_AMBIGUOUS`, exit status 2) |
 | `--workspace <name or path>` | the folder for new sessions' workspaces: a workspace's name, title or path on the daemon's host (its path is the folder); each new session gets a new workspace there. Locally the client's folder comes first and this serves only where the bridge cannot read it; on a remote target it serves every new session. An unknown value fails the first prompt with `workspace_unavailable`, listing the daemon's workspaces |
@@ -83,6 +83,7 @@ Each Paseo agent is one ACP session whose ID is the agent ID.
 - `session/list` lists the daemon's agents that are not archived, in pages (`nextCursor`), filtered by `cwd` or by the request's `_meta.paseo.provider` when it gives one.
 - `session/load` replays the whole history before it answers; `session/resume` subscribes without replaying.
 - `session/new` creates nothing in Paseo: the agent appears with the first prompt, so an abandoned session leaves nothing behind. Until then the session lives on that connection only.
+- **The `Provider` config option** (a select, ID `provider`) lists the daemon's available providers by Paseo's labels, with `_meta.paseo.provider` or `--provider` selected, else `No provider chosen` (and the first prompt then fails with `no_provider`). It can be changed until the first prompt; a change rebuilds the model, mode and thought level options from that provider's discovery, with its defaults, and sends them as `config_option_update`. Once the session exists (and on a load or resume) it holds only the session's own provider, and changing it fails with `config_rejected`.
 - Config options (model, mode, thought level, Paseo's `auto_accept`) come from the provider's discovery and are offered only where they can be set; `session/set_config_option` and `session/set_mode` set them, and changes made elsewhere arrive as `config_option_update`. The provider's slash commands arrive as `available_commands_update`.
 - A prompt is answered when its own turn ends, and is refused with `turn_running` while a turn another Paseo client started is running. `session/cancel` cancels whatever turn is running on the agent, whoever started it.
 - Permission requests are issued once each, with Paseo's own actions as options (an allow action Paseo marks as persistent is offered as `allow_always`); an answer given on another client withdraws the request here with `_paseo/permission_resolved` followed by `$/cancel_request`.

@@ -11,6 +11,11 @@
 //   workspace and creates the agent in it with the session ID as its agent ID, the chosen values
 //   and the prompt, so the agent and its first turn appear together. A pending session is not
 //   listed and cannot be loaded from another connection; it is forgotten when the client leaves.
+// - The `Provider` option lists the daemon's available providers by Paseo's labels, with
+//   `--provider` or `_meta.paseo.provider` selected, else none (the first prompt then fails with
+//   `no_provider`). It is settable until the first prompt: a choice rebuilds the model, mode and
+//   thought level options from that provider's discovery and sends them as
+//   `config_option_update`. An open session (created, loaded or resumed) lists only its provider.
 // - Config options come from the daemon's discovery (`providers.listModels`, `listModes`,
 //   `listControls`), offered only where settable (`Settability`), and follow Paseo's changes
 //   (an `agent_update` for an open session becomes `config_option_update`).
@@ -37,14 +42,18 @@ import {
   creationConfig,
   CONFIG_OPTION_IDS,
   defaultValues,
+  NO_VALUES,
   offered,
   OPTION_NAMES,
+  providerOptionOf,
   Settability,
   valueOf,
   valuesOf,
   type ConfigOptionId,
   type ConfigValues,
   type ProviderCatalog,
+  type ProviderChoice,
+  type ProviderOptionState,
 } from "./config-options.ts";
 import { bridgeError } from "./errors.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
@@ -110,7 +119,8 @@ export function promptText(blocks: readonly ContentBlock[]): string {
 
 export interface SessionMetaInput {
   readonly agentId: string;
-  readonly provider: string;
+  /** Null for a new session whose provider is not chosen yet: `provider` and `runtime` are then left out. */
+  readonly provider: string | null;
   readonly status: string;
   readonly model?: string | null;
   readonly workspace?: { readonly id: string; readonly name?: string } | null;
@@ -126,11 +136,11 @@ export function sessionMeta(input: SessionMetaInput, daemon: { serverId: string 
     paseo: {
       agentId: input.agentId,
       ...(daemon.serverId ? { serverId: daemon.serverId } : {}),
-      provider: input.provider,
+      ...(input.provider !== null ? { provider: input.provider } : {}),
       status: input.status,
       host: daemon.host,
       ...(input.workspace ? { workspace: { id: input.workspace.id, ...(input.workspace.name ? { name: input.workspace.name } : {}) } } : {}),
-      runtime: { provider: input.provider, ...(label ? { label } : {}), ...(model ? { model } : {}) },
+      ...(input.provider !== null ? { runtime: { provider: input.provider, ...(label ? { label } : {}), ...(model ? { model } : {}) } } : {}),
     },
   };
 }
@@ -163,7 +173,12 @@ export const WORKSPACES_CHANGED_NOTIFICATION = "_paseo/workspaces_changed";
 
 interface PendingSession {
   readonly sessionId: string;
-  readonly provider: string;
+  /** The provider chosen (the `Provider` option), null while none is. */
+  provider: string | null;
+  /** The daemon's available providers when the session was made, by label. */
+  readonly providers: readonly ProviderChoice[];
+  /** Counts provider changes, so that of two changes in flight the later one wins. */
+  providerChanges: number;
   /** The client's `cwd` (the host's path on a local target). */
   readonly cwd: string;
   /** Whether the target is on this machine. */
@@ -175,7 +190,8 @@ interface PendingSession {
   workspace: string;
   /** Why the first prompt must fail while nothing else is chosen (a `--workspace` that names nothing). */
   cliProblem: string | null;
-  readonly catalog: ProviderCatalog;
+  /** The chosen provider's discovery, null while no provider is chosen. */
+  catalog: ProviderCatalog | null;
   values: ConfigValues;
   /** The options the client chose (only these are passed at creation, besides the model). */
   readonly chosen: Set<ConfigOptionId>;
@@ -264,13 +280,14 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       attempt(() => connection.api.providers.listModels(provider)),
       attempt(() => connection.api.providers.listModes(provider)),
     ]);
-    const entry = snapshot?.entries.find((candidate) => candidate.provider === provider) as { label?: string; defaultModeId?: string | null } | undefined;
+    const entry = snapshot?.entries.find((candidate) => candidate.provider === provider) as { label?: string; description?: string; defaultModeId?: string | null } | undefined;
     const defaultModel = models?.models?.find((model) => model.isDefault) ?? models?.models?.[0];
     const controls = await attempt(() => connection.api.providers.listControls({ provider: `${provider}/${defaultModel?.id ?? "default"}`, cwd }));
     const autoAccept = (controls?.controls ?? []).some((control) => control.type === "toggle" && control.key === "auto_accept");
     return {
       provider,
       ...(entry?.label ? { label: entry.label } : {}),
+      ...(entry?.description ? { description: entry.description } : {}),
       models: (models?.models ?? []).map((model) => ({
         id: model.id,
         label: model.label,
@@ -363,20 +380,46 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     return sessionMeta(
       { agentId: entry.sessionId, provider: entry.provider, status: "new", model: entry.values.model, workspace: chosen ? { id: chosen.id, name: chosen.name } : null },
       { serverId, host: host(context) },
-      entry.catalog.label,
+      entry.catalog?.label,
     );
   }
 
-  function optionsOf(context: BridgeContext, catalog: ProviderCatalog, values: ConfigValues, workspace: WorkspaceChoice | null): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
-    const configOptions = buildConfigOptions(catalog, values, settability, build(context));
+  /** The `Provider` option of a pending session: every available provider. */
+  function pendingProvider(entry: PendingSession): ProviderOptionState {
+    return { providers: entry.providers, selected: entry.provider };
+  }
+
+  /** The `Provider` option of an open session: its own provider only. */
+  function openProvider(config: OpenConfig): ProviderOptionState {
+    const { label, description } = config.catalog;
+    return { providers: [{ id: config.provider, label: label ?? config.provider, ...(description ? { description } : {}) }], selected: config.provider };
+  }
+
+  /** A session's options: `Provider`, then those of its provider's discovery (none while no provider is chosen), then `Workspace`. */
+  function optionsOf(
+    context: BridgeContext,
+    catalog: ProviderCatalog | null,
+    values: ConfigValues,
+    workspace: WorkspaceChoice | null,
+    provider: ProviderOptionState,
+  ): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
+    const configOptions = [providerOptionOf(provider), ...(catalog !== null ? buildConfigOptions(catalog, values, settability, build(context)) : [])];
     if (workspace !== null) configOptions.push(workspaceOptionOf(workspace));
-    const modes = buildModes(catalog, values, settability, build(context));
+    const modes = catalog !== null ? buildModes(catalog, values, settability, build(context)) : null;
     return { configOptions, ...(modes ? { modes } : {}) };
+  }
+
+  function pendingOptions(context: BridgeContext, entry: PendingSession) {
+    return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry), pendingProvider(entry));
+  }
+
+  function openOptions(context: BridgeContext, config: OpenConfig, values: ConfigValues = config.values) {
+    return optionsOf(context, config.catalog, values, openWorkspace(config), openProvider(config));
   }
 
   /** Sends `config_option_update` (and `current_mode_update`) when an open session's list changed. */
   async function sendConfig(context: BridgeContext, sessionId: string, config: OpenConfig): Promise<void> {
-    const { configOptions, modes } = optionsOf(context, config.catalog, config.values, openWorkspace(config));
+    const { configOptions, modes } = openOptions(context, config);
     const key = JSON.stringify(configOptions);
     if (key !== config.lastSent) {
       config.lastSent = key;
@@ -459,7 +502,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     });
     sessions.set(agentId, session);
     const config: OpenConfig = { provider, catalog, values, lastSent: "", lastMode: null, lastCommands: "[]", workspace };
-    const { configOptions, modes } = optionsOf(context, catalog, values, openWorkspace(config));
+    const { configOptions, modes } = openOptions(context, config);
     config.lastSent = JSON.stringify(configOptions);
     config.lastMode = modes?.currentModeId ?? null;
     configs.set(agentId, config);
@@ -511,7 +554,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const agent = snapshot ?? fallback;
     const config = configs.get(sessionId)!;
     config.values = valuesOf(agent);
-    const { configOptions, modes } = optionsOf(context, catalog, config.values, openWorkspace(config));
+    const { configOptions, modes } = openOptions(context, config);
     config.lastSent = JSON.stringify(configOptions);
     config.lastMode = modes?.currentModeId ?? null;
     const meta = await metaOf(connection, context, agent);
@@ -550,11 +593,24 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   async function createWithPrompt(entry: PendingSession, text: string, context: BridgeContext) {
     const connection = context.connection();
     const target = host(context);
+    const provider = entry.provider;
+    const catalog = entry.catalog;
+    if (provider === null || catalog === null) {
+      const names = entry.providers.map((choice) => choice.id);
+      throw bridgeError(
+        "no_provider",
+        `There is no provider for this session: choose one in the Provider option, start the bridge with \`--provider <id>\`, or give \`_meta.paseo.provider\`; available: ${names.length > 0 ? names.join(", ") : "none"}`,
+        target,
+      );
+    }
     const placement = placementOf(entry, target);
     entry.creating = true;
-    const session = open(entry.sessionId, context, entry.provider, entry.catalog, entry.values, placement.kind === "workspace" ? placement.workspace : null);
+    // The client last saw the pending list (every provider); the update after creation narrows it to this one.
+    const shown = JSON.stringify(pendingOptions(context, entry).configOptions);
+    const session = open(entry.sessionId, context, provider, catalog, entry.values, placement.kind === "workspace" ? placement.workspace : null);
+    configs.get(entry.sessionId)!.lastSent = shown;
     const values = entry.values;
-    const config = creationConfig(entry.catalog, values, entry.chosen, settability);
+    const config = creationConfig(catalog, values, entry.chosen, settability);
     let answered: Promise<PromptResponse>;
     try {
       ({ answered } = await session.sendCreating(async (clientMessageId) => {
@@ -589,18 +645,18 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const agent = (await connection.api.agents.ref(sessionId).refresh())?.agent;
       const config = configs.get(sessionId);
       if (agent && config) {
-        settability.observe(entry.provider, entry.catalog, agent);
+        settability.observe(config.provider, config.catalog, agent);
         config.workspace = (await workspaceOf(connection, agent.workspaceId)) ?? config.workspace;
-        if (!entry.chosen.has("mode") && agent.currentModeId) learntModes.set(entry.provider, agent.currentModeId);
+        if (!entry.chosen.has("mode") && agent.currentModeId) learntModes.set(config.provider, agent.currentModeId);
         const model = agent.model ?? entry.values.model;
-        if (entry.chosen.has("thought_level") && entry.values.thinking !== null && settability.get(entry.provider, "thought_level", model) === undefined) {
+        if (entry.chosen.has("thought_level") && entry.values.thinking !== null && settability.get(config.provider, "thought_level", model) === undefined) {
           // Paseo records a thought level given at creation even when it has no route to the
           // provider for it; a set tells the two apart.
           try {
             await connection.setAgentThinkingOption(sessionId, entry.values.thinking);
-            settability.set(entry.provider, "thought_level", model, true);
+            settability.set(config.provider, "thought_level", model, true);
           } catch (error) {
-            settability.refused(entry.provider, "thought_level", model, message(error));
+            settability.refused(config.provider, "thought_level", model, message(error));
           }
         }
         config.values = valuesOf((await connection.api.agents.ref(sessionId).refresh())?.agent ?? agent);
@@ -608,24 +664,30 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       }
     } catch (error) {
       context.log.log("after creation", { sessionId, error: message(error) });
+      // The client still learns that the Provider option now holds only the session's provider.
+      const config = configs.get(sessionId);
+      if (config !== undefined) await sendConfig(context, sessionId, config).catch(() => undefined);
     }
     await checkCommands(context, sessionId);
   }
 
   async function setOption(sessionId: string, optionId: string, value: string | boolean, context: BridgeContext): Promise<SessionConfigOption[]> {
     if (optionId === "workspace") return setWorkspace(sessionId, String(value), context);
+    if (optionId === "provider") return setProvider(sessionId, String(value), context);
     if (!(CONFIG_OPTION_IDS as readonly string[]).includes(optionId)) throw RequestError.invalidParams({ configId: optionId }, `There is no config option ${optionId}`);
     const option = optionId as ConfigOptionId;
     const entry = pending.get(sessionId);
     if (entry !== undefined && !entry.creating) {
-      if (!offered(option, entry.catalog, entry.values, settability, build(context))) throw bridgeError("config_rejected", `${OPTION_NAMES[option]} is not supported by ${entry.catalog.label ?? entry.provider}`, host(context));
+      const catalog = entry.catalog;
+      if (catalog === null) throw bridgeError("config_rejected", `${OPTION_NAMES[option]} depends on the provider: choose one in the Provider option first`, host(context));
+      if (!offered(option, catalog, entry.values, settability, build(context))) throw bridgeError("config_rejected", `${OPTION_NAMES[option]} is not supported by ${catalog.label ?? catalog.provider}`, host(context));
       try {
-        entry.values = chooseValue(entry.catalog, entry.values, option, value);
+        entry.values = chooseValue(catalog, entry.values, option, value);
       } catch (error) {
         throw bridgeError("config_rejected", message(error), host(context));
       }
       entry.chosen.add(option);
-      return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)).configOptions;
+      return pendingOptions(context, entry).configOptions;
     }
     const config = configs.get(sessionId);
     if (config === undefined || !sessions.has(sessionId)) {
@@ -665,7 +727,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     }
     if (option !== "auto_accept") settability.set(config.provider, option, option === "thought_level" ? model : null, true);
     config.values = values;
-    const { configOptions, modes } = optionsOf(context, config.catalog, values, openWorkspace(config));
+    const { configOptions, modes } = openOptions(context, config, values);
     config.lastSent = JSON.stringify(configOptions);
     if (option === "mode" && modes) config.lastMode = modes.currentModeId;
     else await sendConfig(context, sessionId, config).catch(() => undefined);
@@ -683,10 +745,47 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       }
       entry.workspace = value;
       entry.cliProblem = null;
-      return optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)).configOptions;
+      return pendingOptions(context, entry).configOptions;
     }
     if (configs.has(sessionId) && sessions.has(sessionId)) {
       throw bridgeError("config_rejected", "A session's workspace cannot be changed after its first prompt", target);
+    }
+    throw RequestError.invalidParams({ sessionId }, "The session is not open on this connection: load, resume or create it first");
+  }
+
+  /**
+   * The Provider option: settable until the first prompt, then only reported. A new provider's
+   * discovery replaces the model, mode and thought level options (its defaults, nothing chosen),
+   * and the new list is also sent as `config_option_update`.
+   */
+  async function setProvider(sessionId: string, value: string, context: BridgeContext): Promise<SessionConfigOption[]> {
+    const target = host(context);
+    const entry = pending.get(sessionId);
+    if (entry !== undefined && !entry.creating) {
+      if (!entry.providers.some((choice) => choice.id === value)) {
+        const names = entry.providers.map((choice) => choice.id);
+        throw bridgeError("config_rejected", `Paseo at ${target} does not offer the provider ${value}; available: ${names.length > 0 ? names.join(", ") : "none"}`, target);
+      }
+      if (value === entry.provider) return pendingOptions(context, entry).configOptions;
+      const change = ++entry.providerChanges;
+      const catalog = withLearntMode(await catalogOf(context.connection(), value, entry.cwd));
+      if (pending.get(sessionId) !== entry || entry.creating) {
+        throw bridgeError("config_rejected", "The session's first prompt was sent before the provider could be changed", target);
+      }
+      // A later change made meanwhile wins: answer with the list as it is.
+      if (change !== entry.providerChanges) return pendingOptions(context, entry).configOptions;
+      entry.provider = value;
+      entry.catalog = catalog;
+      entry.values = defaultValues(catalog);
+      entry.chosen.clear();
+      context.log.log("provider chosen", { sessionId, provider: value });
+      const { configOptions, modes } = pendingOptions(context, entry);
+      await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
+      if (modes) await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: modes.currentModeId } });
+      return configOptions;
+    }
+    if (configs.has(sessionId) && sessions.has(sessionId)) {
+      throw bridgeError("config_rejected", "A session's provider cannot be changed after its first prompt", target);
     }
     throw RequestError.invalidParams({ sessionId }, "The session is not open on this connection: load, resume or create it first");
   }
@@ -788,14 +887,19 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       }
       const names = available.providers.filter((entry) => entry.available).map((entry) => entry.provider);
       const [provider, model] = requested === undefined ? [undefined, undefined] : (requested.split("/", 2) as [string, string | undefined]);
-      if (provider === undefined || !names.includes(provider)) {
-        const why = provider === undefined ? "There is no provider for the new session: start the bridge with `--provider <id>`, or give `_meta.paseo.provider`" : `Paseo does not offer the provider ${provider}`;
-        throw bridgeError("no_provider", `${why}; available: ${names.length > 0 ? names.join(", ") : "none"}`, host(context));
+      if (provider !== undefined && !names.includes(provider)) {
+        throw bridgeError("no_provider", `Paseo does not offer the provider ${provider}; available: ${names.length > 0 ? names.join(", ") : "none"}`, host(context));
       }
-      const catalog = withLearntMode(await catalogOf(connection, provider, params.cwd));
-      let values = defaultValues(catalog);
+      // Paseo's labels are in its provider snapshot; without one the ID stands in.
+      const snapshot = await attempt(() => connection.api.providers.snapshot());
+      const providers: ProviderChoice[] = names.map((id) => {
+        const known = snapshot?.entries.find((candidate) => candidate.provider === id) as { label?: string; description?: string } | undefined;
+        return { id, label: known?.label ?? id, ...(known?.description ? { description: known.description } : {}) };
+      });
+      const catalog = provider !== undefined ? withLearntMode(await catalogOf(connection, provider, params.cwd)) : null;
+      let values = catalog !== null ? defaultValues(catalog) : NO_VALUES;
       const chosen = new Set<ConfigOptionId>();
-      if (model !== undefined && model !== "") {
+      if (catalog !== null && model !== undefined && model !== "") {
         values = catalog.models.some((candidate) => candidate.id === model) ? chooseValue(catalog, values, "model", model) : { ...values, model };
         chosen.add("model");
       }
@@ -809,23 +913,38 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
         cwdUsable = false;
       }
       const plan = planWorkspaces({ cwd: params.cwd, remote: !local, cwdUsable, workspaces, named: context.workspace, scope: context.workspaceScope, target: host(context) });
-      const entry: PendingSession = { sessionId, provider, cwd: params.cwd, local, newFolders: plan.newFolders, workspaces: plan.joinable, workspace: plan.selected, cliProblem: plan.cliProblem, catalog, values, chosen, creating: false };
+      const entry: PendingSession = {
+        sessionId,
+        provider: provider ?? null,
+        providers,
+        providerChanges: 0,
+        cwd: params.cwd,
+        local,
+        newFolders: plan.newFolders,
+        workspaces: plan.joinable,
+        workspace: plan.selected,
+        cliProblem: plan.cliProblem,
+        catalog,
+        values,
+        chosen,
+        creating: false,
+      };
       pending.set(sessionId, entry);
-      context.log.log("session/new", { sessionId, provider, pending: true, workspace: plan.selected });
-      return { sessionId, ...optionsOf(context, catalog, values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
+      context.log.log("session/new", { sessionId, provider: provider ?? null, pending: true, workspace: plan.selected });
+      return { sessionId, ...pendingOptions(context, entry), _meta: pendingMeta(context, entry) };
     },
 
     async loadSession(params, context) {
       lastContext = context;
       const entry = pending.get(params.sessionId);
-      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
+      if (entry !== undefined) return { ...pendingOptions(context, entry), _meta: pendingMeta(context, entry) };
       return openExisting(params.sessionId, context, "load");
     },
 
     async resumeSession(params, context) {
       lastContext = context;
       const entry = pending.get(params.sessionId);
-      if (entry !== undefined) return { ...optionsOf(context, entry.catalog, entry.values, pendingWorkspace(entry)), _meta: pendingMeta(context, entry) };
+      if (entry !== undefined) return { ...pendingOptions(context, entry), _meta: pendingMeta(context, entry) };
       return openExisting(params.sessionId, context, "resume");
     },
 

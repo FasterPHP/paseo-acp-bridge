@@ -98,9 +98,12 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       expect(workspaces).toHaveLength(2);
     }, 60_000);
 
-    test("No provider: session/new fails with no_provider and lists the available providers", async () => {
+    test("No provider: the first prompt fails with no_provider and lists the available providers; an unknown provider fails session/new", async () => {
       const client = await ready([]);
-      const error = await caught(client.connection.newSession({ cwd: dir("no-provider"), mcpServers: [] }));
+      const before = await agentIds();
+      const { sessionId } = await client.connection.newSession({ cwd: dir("no-provider"), mcpServers: [] });
+      const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] }));
+      expect(await agentIds()).toEqual(before);
       expect(error.code).toBe(-32603);
       expect(error.data).toEqual({ paseo: { error: "no_provider", target: `127.0.0.1:${daemon.port}` } });
       expect(error.message).toContain("fake");
@@ -193,8 +196,8 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const plain = await client.connection.newSession({ cwd: dir("plain"), mcpServers: [], _meta: { paseo: { provider: "fakeplain" } } });
       expect(option(plain.configOptions, "mode")).toBeUndefined();
       expect(plain.modes ?? null).toBeNull();
-      // Nothing but the session's workspace (the bridge's own option).
-      expect((plain.configOptions ?? []).map((o) => o.id)).toEqual(["workspace"]);
+      // Nothing but the bridge's own options, the provider and the session's workspace.
+      expect((plain.configOptions ?? []).map((o) => o.id)).toEqual(["provider", "workspace"]);
 
       // fakel lists fake-deep's reasoning efforts, but Paseo has no route to set them. Before anything
       // is known the option is offered; a level chosen before the first prompt is checked after the

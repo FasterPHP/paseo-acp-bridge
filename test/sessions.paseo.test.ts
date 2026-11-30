@@ -66,7 +66,9 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
 
     const bare = h.bridge([]);
     await bare.initialize();
-    const error = await caught(bare.connection.newSession({ cwd: dir, mcpServers: [] }));
+    // Without a provider the session is made with none chosen; its first prompt fails.
+    const unchosen = await bare.connection.newSession({ cwd: dir, mcpServers: [] });
+    const error = await caught(bare.connection.prompt({ sessionId: unchosen.sessionId, prompt: [{ type: "text", text: "hello" }] }));
     console.log(`no provider: ${error.message}`);
     expect(error.code).toBe(-32603);
     expect(error.data).toMatchObject({ paseo: { error: "no_provider" } });

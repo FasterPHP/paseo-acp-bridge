@@ -21,6 +21,7 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 
 - `session/list` (paged, filtered by `cwd` and provider), `session/load` with complete backfill, `session/resume`, `session/prompt` answered on its own turn's end and refused with `turn_running` while another client's turn runs, `session/cancel` for any running turn, and detach when the client leaves.
 - `session/new` creates the agent with the first prompt, so an abandoned session leaves nothing in Paseo.
+- The `Provider` config option on a new session: Paseo's available providers by label, defaulting to `_meta.paseo.provider` or `--provider` (else none, and the first prompt fails with `no_provider`), settable until the first prompt, rebuilding the model, mode and thought level options for the chosen provider; a created, loaded or resumed session reports only its own provider. One client entry without `--provider` therefore covers every provider.
 - Config options (model, mode, thought level, `auto_accept`) from the provider's discovery, offered only where settable, with `session/set_config_option`, `session/set_mode` and `config_option_update`; `available_commands_update`; `_paseo/providers/list`.
 - Gap recovery after a reconnect, `_paseo/timeline_reset` when the daemon's history was replaced or cannot be read, and `session_not_found` and `session_unreadable` with readable messages.
 - `_paseo/turn`, `_paseo/permission_resolved` and `_meta.paseo` on sessions, all optional for a client.

@@ -1,6 +1,6 @@
 // The config options built from discovery, and what `Settability` learns.
 import { describe, expect, test } from "bun:test";
-import { buildConfigOptions, buildModes, chooseValue, creationConfig, defaultValues, NO_ROUTE, Settability, valuesOf, type ProviderCatalog } from "../src/config-options.ts";
+import { buildConfigOptions, buildModes, chooseValue, creationConfig, defaultValues, NO_PROVIDER_CHOSEN, NO_ROUTE, providerOptionOf, Settability, valuesOf, type ProviderCatalog } from "../src/config-options.ts";
 import { decodeCursor, encodeCursor, sessionMeta } from "../src/session-handler.ts";
 
 const catalog: ProviderCatalog = {
@@ -154,5 +154,37 @@ describe("session list cursor and metadata", () => {
     expect(sessionMeta({ agentId: "a1", provider: "fake", status: "new", model: "fast", workspace: { id: "wks_1", name: "app" } }, { serverId: "srv_1", host: "127.0.0.1:16701" }, "Fake")).toEqual({
       paseo: { agentId: "a1", serverId: "srv_1", provider: "fake", status: "new", host: "127.0.0.1:16701", workspace: { id: "wks_1", name: "app" }, runtime: { provider: "fake", label: "Fake", model: "fast" } },
     });
+  });
+});
+
+describe("the Provider option", () => {
+  const providers = [
+    { id: "fake", label: "Fake" },
+    { id: "fake2", label: "Fake two", description: "The second fake" },
+  ];
+
+  test("a new session lists every provider by label, the chosen one selected", () => {
+    expect(providerOptionOf({ providers, selected: "fake" })).toEqual({
+      id: "provider",
+      name: "Provider",
+      type: "select",
+      currentValue: "fake",
+      options: [
+        { value: "fake", name: "Fake" },
+        { value: "fake2", name: "Fake two", description: "The second fake" },
+      ],
+    });
+  });
+
+  test("with none chosen, a 'No provider chosen' entry is selected", () => {
+    const option = providerOptionOf({ providers, selected: null }) as { currentValue: string; options: { value: string; name: string }[] };
+    expect(option.currentValue).toBe("");
+    expect(option.options.map((choice) => choice.value)).toEqual(["", "fake", "fake2"]);
+    expect(option.options[0]).toEqual({ value: "", name: NO_PROVIDER_CHOSEN });
+  });
+
+  test("sessionMeta leaves out provider and runtime while no provider is chosen", () => {
+    const meta = sessionMeta({ agentId: "a", provider: null, status: "new" }, { serverId: "s", host: "h" }, undefined).paseo as Record<string, unknown>;
+    expect(meta).toEqual({ agentId: "a", serverId: "s", status: "new", host: "h" });
   });
 });
