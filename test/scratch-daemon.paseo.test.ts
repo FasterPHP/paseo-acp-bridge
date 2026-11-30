@@ -63,4 +63,22 @@ describe.skipIf(!gate.enabled)(`scratch daemon${gate.enabled ? "" : ` (skipped: 
       await daemon.stop();
     }
   }, 120_000);
+
+  test("offers only the configured providers: no built-in provider is enabled", async () => {
+    const daemon = await startScratchDaemon();
+    try {
+      const connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      try {
+        const snapshot = await connection.api.providers.waitForReady({ timeoutMs: 60_000 });
+        // Paseo lists the switched-off built-ins too (disabled, "unavailable"); none may be enabled.
+        const entries = snapshot.entries as { provider: string; enabled?: boolean; status: string }[];
+        expect(entries.filter((entry) => entry.enabled !== false).map((entry) => entry.provider).sort()).toEqual(["fake", "fake2"]);
+        expect(entries.filter((entry) => entry.enabled === false).map((entry) => entry.provider)).toEqual(expect.arrayContaining(["claude", "antigravity", "fx", "muse"]));
+      } finally {
+        await connection.close();
+      }
+    } finally {
+      await daemon.stop();
+    }
+  }, 120_000);
 });

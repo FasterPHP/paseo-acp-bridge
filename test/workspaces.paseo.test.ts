@@ -251,6 +251,27 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       expect(agent.workspaceId).not.toBe(lib.id);
     }, 60_000);
 
+    test("Every config_option_update after the first prompt carries the Workspace option, ending with the created workspace's ID", async () => {
+      for (const remote of [true, false]) {
+        const client = await ready(["--provider", "fake"], remote ? REMOTE : {});
+        const cwd = dir(remote ? "keeps-remote" : "keeps-local");
+        const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+        if (remote) await client.connection.setSessionConfigOption({ sessionId, configId: "workspace", value: `new:${libDir}` });
+        await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "keep the workspace" }] });
+        const created = (await mobile.api.agents.ref(sessionId).refresh())!.agent.workspaceId!;
+        await client.waitFor(
+          () => client.updates(sessionId).flatMap((n) => (n.update.sessionUpdate === "config_option_update" ? [n.update.configOptions] : [])).find((list) => workspaceOption(list)?.currentValue === created),
+          15_000,
+          "the update with the created workspace's ID",
+        );
+        const lists = client.updates(sessionId).flatMap((n) => (n.update.sessionUpdate === "config_option_update" ? [n.update.configOptions] : []));
+        expect(lists.length).toBeGreaterThan(0);
+        for (const list of lists) expect(workspaceOption(list)).toBeDefined();
+        expect(workspaceOption(lists.at(-1))?.currentValue).toBe(created);
+        expect(workspaceOption(lists.at(-1))?.options).toHaveLength(1);
+      }
+    }, 90_000);
+
     test("Not offered after creation: a loaded session reports its workspace and offers no other value, and refuses a change", async () => {
       const agentId = await mobile.create(libDir, "fake/fake-fast", "in lib");
       const agentWorkspace = (await mobile.api.agents.ref(agentId).refresh())!.agent.workspaceId!;

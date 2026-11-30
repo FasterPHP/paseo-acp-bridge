@@ -211,6 +211,8 @@ interface OpenConfig {
   lastCommands: string;
   /** The session's workspace (reported, not settable). */
   workspace: WorkspaceEntry | null;
+  /** The new-workspace entry the session was created with, shown until the created workspace's ID is known. */
+  newFolder?: NewFolder;
 }
 
 /** Per daemon connection: discovery, workspace names, the agent watch. */
@@ -355,7 +357,9 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   }
 
   function openWorkspace(config: OpenConfig): WorkspaceChoice | null {
-    return config.workspace ? { newFolders: [], choices: [config.workspace], selected: config.workspace.id } : null;
+    if (config.workspace) return { newFolders: [], choices: [config.workspace], selected: config.workspace.id };
+    // Until the created workspace is known the option keeps the entry it was created with, so no update drops it.
+    return config.newFolder ? { newFolders: [config.newFolder], choices: [], selected: config.newFolder.value } : null;
   }
 
   async function metaOf(connection: PaseoConnection, context: BridgeContext, agent: PaseoAgent): Promise<Record<string, unknown>> {
@@ -608,7 +612,9 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     // The client last saw the pending list (every provider); the update after creation narrows it to this one.
     const shown = JSON.stringify(pendingOptions(context, entry).configOptions);
     const session = open(entry.sessionId, context, provider, catalog, entry.values, placement.kind === "workspace" ? placement.workspace : null);
-    configs.get(entry.sessionId)!.lastSent = shown;
+    const created = configs.get(entry.sessionId)!;
+    created.lastSent = shown;
+    if (placement.kind === "new") created.newFolder = entry.newFolders.find((folder) => folder.value === entry.workspace);
     const values = entry.values;
     const config = creationConfig(catalog, values, entry.chosen, settability);
     let answered: Promise<PromptResponse>;

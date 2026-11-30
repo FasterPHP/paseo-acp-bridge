@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { checkGuards, choosePort, daemonTestGate, paseoBin, PORT_MAX, PORT_MIN, ScratchDaemonRefused, scratchConfig, startScratchDaemon } from "./scratch-daemon.ts";
+import { BUILTIN_PROVIDERS, builtinProviders, checkGuards, choosePort, daemonTestGate, paseoBin, PORT_MAX, PORT_MIN, ScratchDaemonRefused, scratchConfig, startScratchDaemon } from "./scratch-daemon.ts";
 
 const base = process.env.PASEO_BRIDGE_TEST_BASE!;
 const scratch = () => mkdtempSync(join(base, "home-"));
@@ -72,5 +72,17 @@ describe("config", () => {
     const port = await choosePort();
     expect(port).toBeGreaterThanOrEqual(PORT_MIN);
     expect(port).toBeLessThanOrEqual(PORT_MAX);
+  });
+});
+
+describe("built-in providers", () => {
+  test("the explicit list names 0.18.1's antigravity provider", () => {
+    expect(BUILTIN_PROVIDERS).toContain("antigravity");
+  });
+
+  test("an installed Paseo is asked: its built-in provider plugins are listed, and an unreadable CLI gives the explicit list", () => {
+    const bin = paseoBin();
+    if ("bin" in bin) expect(builtinProviders(bin.bin)).toEqual(expect.arrayContaining(["claude", "codex", "antigravity"]));
+    expect(builtinProviders("/nonexistent/paseo")).toEqual([...BUILTIN_PROVIDERS]);
   });
 });

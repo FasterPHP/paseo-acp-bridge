@@ -14,7 +14,7 @@
 //   bun test/scratch-daemon.ts env                  print the recorded daemon's env lines
 //   bun test/scratch-daemon.ts stop                 stop the recorded daemon and remove its home
 // The record is `scratch-daemon.json` in TMPDIR (or the system temporary directory).
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -23,8 +23,37 @@ export const PORT_MIN = 16700;
 export const PORT_MAX = 16799;
 export const LIVE_PORT = 6767;
 
-/** Paseo 0.17.5's built-in provider IDs (`@getpaseo/protocol` provider-config). */
-export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp"] as const;
+/**
+ * The built-in provider IDs a scratch daemon switches off when the installed Paseo cannot be asked:
+ * Paseo's own (`@getpaseo/protocol` provider-config) and the providers its built-in plugins add
+ * (0.18.1: antigravity, fx, goose, hermes, hoplite, muse).
+ */
+export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "fx", "goose", "hermes", "hoplite", "muse"] as const;
+
+/**
+ * The built-in providers of the installed Paseo: its own six plus one for each built-in provider
+ * plugin (`<id>-provider` under `builtin-plugins`), found beside the CLI. Without an installed
+ * package to read (a CLI on the PATH, say) it is the explicit list.
+ */
+export function builtinProviders(bin: string): string[] {
+  const found = new Set<string>(["claude", "codex", "copilot", "opencode", "pi", "omp"]);
+  const tail = join("@getpaseo", "server", "dist", "server", "builtin-plugins");
+  try {
+    // Walk up from the CLI's real path to the node_modules that holds the server package.
+    for (let dir = dirname(realpathSync(bin)), previous = ""; dir !== previous; previous = dir, dir = dirname(dir)) {
+      for (const root of [join(dir, tail), join(dir, "node_modules", tail)]) {
+        if (!existsSync(root)) continue;
+        const plugins = readdirSync(root).filter((name) => name.endsWith("-provider"));
+        if (plugins.length === 0) return [...BUILTIN_PROVIDERS];
+        for (const name of plugins) found.add(name.slice(0, -"-provider".length));
+        return [...found];
+      }
+    }
+  } catch {
+    // fall through to the explicit list
+  }
+  return [...BUILTIN_PROVIDERS];
+}
 
 /** The fake provider's entry point, for a provider's `command`. */
 export const FAKE_PROVIDER_MAIN = resolve(import.meta.dir, "fake-provider", "main.ts");
@@ -249,8 +278,8 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
   const fakeLog = join(home, "fake-provider.log");
   const fake2Log = join(home, "fake2-provider.log");
   const providers: Record<string, ProviderEntry> = {
-    // The built-in providers are switched off, so the scratch daemon starts and probes nothing but the fake.
-    ...Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])),
+    // Every built-in provider the test does not name in `options.providers` is switched off, so the scratch daemon starts and probes nothing but the fakes.
+    ...Object.fromEntries(builtinProviders(bin.bin).map((id) => [id, { enabled: false }])),
     fake: { extends: "acp", label: "Fake", command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", fakeLog, "--discovery", "rich", ...(options.fakeArgs ?? [])] },
     // A second provider with another label, other models and commands.
     fake2: fakeProviderEntry("Fake two", fake2Log, ["--discovery", "rich", "--model-prefix", "fake2", "--static-commands"]),

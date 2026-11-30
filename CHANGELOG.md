@@ -10,6 +10,10 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 - `--version` prints the bridge and client versions, `--help` lists the options and the `import` subcommand, both without connecting to a daemon. Options: `--provider`, `--home`, `--host`, `--workspace`, `--debug`.
 - Bun is the runtime; Node 24.2 or later can run `src/main.ts` from source as a best effort.
 
+### Fixes
+
+- The `config_option_update` sent after a first prompt keeps the `Workspace` option: until the created workspace's ID is known it holds the new-workspace entry the session was created with.
+
 ### The daemon
 
 - The daemon target follows the Paseo CLI (`--home`, `--host`, `PASEO_HOME`, `PASEO_HOST`, else `~/.paseo`), the endpoint comes from `paseo.pid`, and credentials from `PASEO_PASSWORD`, the host URI or the home's local credential.
