@@ -74,7 +74,7 @@ paseo-acp-bridge --version | --help
 | `--debug` | log to stderr (also `PASEO_ACP_BRIDGE_DEBUG=1`), never with a password or credential |
 | `--version`, `--help` | print and exit, without connecting to any daemon |
 
-A home's daemon is reached at the address it publishes in `<home>/paseo.pid`; `PASEO_PASSWORD` or a password in the host URI is used when set, else the home's own local credential. When the daemon is not running, `initialize` still succeeds and says so in `agentCapabilities._meta.paseo.daemon`; the session methods then fail with a message that names the daemon and the command that starts it (`_meta.paseo.daemon.startCommand` carries that command for a home target). The user runs it; the bridge detects the daemon again on the next request.
+A home's daemon is reached at the address it publishes in `<home>/paseo.pid`; `PASEO_PASSWORD` or a password in the host URI is used when set, else the home's own local credential. When the daemon is not running, `initialize` still succeeds and says so in `agentCapabilities._meta.paseo.daemon`; the session methods then fail with a message that names the daemon and the command that starts it (`_meta.paseo.daemon.startCommand` carries that command for a home target). `_meta.paseo.daemon.desktop` is `true` when the target is the default local home and Paseo Desktop is installed (macOS: `/Applications/Paseo.app` or `~/Applications/Paseo.app`; Linux: a `paseo-desktop` program on the `PATH` or a `paseo*.desktop` file in an `applications` directory); the message then ends with `, or open Paseo Desktop`. The user runs it; the bridge detects the daemon again on the next request.
 
 ### Sessions
 

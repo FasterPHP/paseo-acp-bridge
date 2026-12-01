@@ -17,7 +17,7 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 ### The daemon
 
 - The daemon target follows the Paseo CLI (`--home`, `--host`, `PASEO_HOME`, `PASEO_HOST`, else `~/.paseo`), the endpoint comes from `paseo.pid`, and credentials from `PASEO_PASSWORD`, the host URI or the home's local credential.
-- The bridge never starts Paseo. Detection is by connecting, and repeats on every request that needs the daemon, also while the SDK reconnects. `initialize` carries the daemon's state and, for a home target, `startCommand`; the `daemon_unreachable` message names the same command.
+- The bridge never starts Paseo. Detection is by connecting, and repeats on every request that needs the daemon, also while the SDK reconnects. `initialize` carries the daemon's state and, for a home target, `startCommand`; the `daemon_unreachable` message names the same command. When Paseo Desktop is installed and the target is the default local home, `initialize` also carries `desktop: true` and the message adds `, or open Paseo Desktop`.
 - `_paseo/connection` reports `reconnecting`, `connected` and `disconnected`. When the SDK gives up after a refused password, open prompts fail with `daemon_auth_failed` and the next request connects afresh and binds the sessions again.
 - Errors carry only `{ paseo: { error, target? } }` as data, with every detail in the message.
 
