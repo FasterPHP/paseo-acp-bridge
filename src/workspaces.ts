@@ -65,10 +65,26 @@ export interface WorkspaceEntry {
   readonly title?: string;
   /** The host path. */
   readonly path: string;
+  /** Paseo's `workspaceKind` (`directory`, `worktree`, `checkout`, `local_checkout`), null when the daemon gives none. */
+  readonly kind: string | null;
+  readonly status: string | null;
+  /** The last activity, as Paseo gives it. */
+  readonly activityAt: string | null;
+  /** The workspace's project: its custom name when set, else its display name, and its root path. */
+  readonly project: { readonly id: string | null; readonly name: string; readonly root: string };
 }
 
 /** The descriptor fields the bridge reads (`workspaceDirectory` is optional in the protocol's schema). */
-export type WorkspaceDescriptor = Pick<PaseoWorkspace, "id" | "name" | "projectRootPath"> & { readonly title?: string | null; readonly workspaceDirectory?: string };
+export type WorkspaceDescriptor = Pick<PaseoWorkspace, "id" | "name" | "projectRootPath"> & {
+  readonly title?: string | null;
+  readonly workspaceDirectory?: string;
+  readonly workspaceKind?: string | null;
+  readonly status?: string | null;
+  readonly activityAt?: string | null;
+  readonly projectId?: string | null;
+  readonly projectDisplayName?: string | null;
+  readonly projectCustomName?: string | null;
+};
 
 export function workspaceEntry(workspace: WorkspaceDescriptor): WorkspaceEntry {
   return {
@@ -76,7 +92,20 @@ export function workspaceEntry(workspace: WorkspaceDescriptor): WorkspaceEntry {
     name: workspace.name,
     ...(workspace.title ? { title: workspace.title } : {}),
     path: workspace.workspaceDirectory ?? workspace.projectRootPath,
+    kind: workspace.workspaceKind ?? null,
+    status: workspace.status ?? null,
+    activityAt: workspace.activityAt ?? null,
+    project: {
+      id: workspace.projectId ?? null,
+      name: workspace.projectCustomName || workspace.projectDisplayName || basename(workspace.projectRootPath),
+      root: workspace.projectRootPath,
+    },
   };
+}
+
+function basename(path: string): string {
+  const parts = stripSlash(path).split(/[\\/]/);
+  return parts[parts.length - 1] || path;
 }
 
 function stripSlash(path: string): string {
@@ -145,7 +174,7 @@ export interface PlanInput {
  * new session gets a new workspace there. Locally the client's `cwd` always wins, and the folder
  * `--workspace` names serves only when the bridge cannot read the client's `cwd` (a client in a
  * container, say). On a remote target `--workspace` serves every new session, and is then the one
- * folder offered; with none, one `new:<path>` entry per distinct workspace path is offered and
+ * folder offered; with none, one `new:<path>` entry per distinct workspace path and project root path is offered and
  * nothing is selected, since a client's path means nothing there.
  */
 export function planWorkspaces(input: PlanInput): WorkspacePlan {
@@ -165,7 +194,7 @@ export function planWorkspaces(input: PlanInput): WorkspacePlan {
     };
   }
   if (folder !== undefined) return { newFolders: [{ value: `new:${folder}`, path: folder }], joinable: input.workspaces, selected: `new:${folder}`, cliProblem: null };
-  const paths = [...new Set(input.workspaces.map((workspace) => workspace.path))];
+  const paths = [...new Set(input.workspaces.flatMap((workspace) => [workspace.path, workspace.project.root]))];
   return { newFolders: paths.map((path) => ({ value: `new:${path}`, path })), joinable: input.workspaces, selected: "", cliProblem: unknown };
 }
 

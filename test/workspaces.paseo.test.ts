@@ -112,7 +112,17 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
     test("Two workspaces: app and lib with their IDs, names and host paths", async () => {
       const client = await ready();
       const answer = (await client.connection.extMethod("_paseo/workspaces/list", {})) as { workspaces: { id: string; name: string; title?: string; path: string }[] };
-      expect(answer.workspaces).toEqual(expect.arrayContaining([{ id: app.id, name: "app", path: appDir }, { id: lib.id, name: "lib", path: libDir }]));
+      expect(answer.workspaces).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: app.id, name: "app", path: appDir, project: expect.objectContaining({ root: appDir, name: expect.any(String), id: expect.any(String) }) }),
+          expect.objectContaining({ id: lib.id, name: "lib", path: libDir, project: expect.objectContaining({ root: libDir }) }),
+        ]),
+      );
+      const entry = answer.workspaces.find((w) => w.id === app.id) as any;
+      expect(Object.keys(entry).sort()).toEqual(["activityAt", "id", "kind", "name", "path", "project", "status"]);
+      expect(typeof entry.kind).toBe("string");
+      expect(typeof entry.status).toBe("string");
+      expect(entry.project.name.length).toBeGreaterThan(0);
     }, 60_000);
 
     test("Live update: after a list, another Paseo client adding a workspace reaches the client as _paseo/workspaces_changed", async () => {
@@ -124,7 +134,7 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
         15_000,
         "_paseo/workspaces_changed",
       );
-      expect(notice).toEqual({ kind: "upsert", workspace: { id: added.id, name: "added", path: join(base, "added") } });
+      expect(notice).toMatchObject({ kind: "upsert", workspace: { id: added.id, name: "added", path: join(base, "added"), project: { root: join(base, "added") } } });
       // Once per change, though the daemon sends the upsert more than once.
       await Bun.sleep(500);
       expect(client.notifications("_paseo/workspaces_changed").filter((n) => (n.params as any).workspace?.id === added.id)).toHaveLength(1);
@@ -238,6 +248,30 @@ describe.skipIf(!gate.enabled)(`workspaces${gate.enabled ? "" : ` (skipped: ${ga
       expect(values).toEqual(expect.arrayContaining([`new:${appDir}`, `new:${libDir}`, app.id, lib.id]));
       expect(values.filter((v) => v === `new:${appDir}`)).toHaveLength(1);
       expect(option.options.find((o) => o.value === `new:${libDir}`)?.name).toBe(`New workspace in ${libDir}`);
+    }, 60_000);
+
+    test("Remote: a git worktree's project root is offered as a new workspace, and choosing it creates the agent there", async () => {
+      const repo = dir("proj/repo");
+      git(repo, "init", "-q", "-b", "main");
+      writeFileSync(join(repo, "f.txt"), "x");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "init");
+      const wtDir = join(base, "proj", "repo-wt");
+      git(repo, "worktree", "add", "-q", "-b", "wt", wtDir);
+      const wt = await mobile.api.workspaces.open({ cwd: wtDir });
+      const client = await ready(["--provider", "fake"], REMOTE);
+      const list = (await client.connection.extMethod("_paseo/workspaces/list", {})) as { workspaces: { id: string; path: string; project: { root: string } }[] };
+      const listed = list.workspaces.find((w) => w.id === wt.id)!;
+      expect(listed.path).toBe(wtDir);
+      const root = listed.project.root;
+      const { sessionId, configOptions } = await client.connection.newSession({ cwd: "/home/m/client-only", mcpServers: [] });
+      const option = workspaceOption(configOptions)!;
+      expect(option.options.find((o) => o.value === `new:${root}`)?.name).toBe(`New workspace in ${root}`);
+      expect(option.options.find((o) => o.value === `new:${wtDir}`)).toBeDefined();
+      await client.connection.setSessionConfigOption({ sessionId, configId: "workspace", value: `new:${root}` });
+      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "project root" }] });
+      const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
+      expect(agent.cwd).toBe(root);
     }, 60_000);
 
     test("Remote: choosing a new workspace in a folder creates a workspace of its own there", async () => {

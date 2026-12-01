@@ -42,4 +42,4 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 
 - Targets are local (a home, loopback, a Unix socket or pipe) or remote; `initialize` reports `daemon.remote` and the `workspaces` extension. A new session on a local target runs in the client's directory, created through that directory's single workspace.
 - On a remote target a workspace is chosen with the `Workspace` config option (settable until the first prompt) or `--workspace <name or path>`, else the first prompt fails with `workspace_required`; an unknown or unusable choice or directory fails with `workspace_unavailable`. Paths are never translated.
-- `_paseo/workspaces/list` and `_paseo/workspaces_changed`; `session/list` on a remote target lists by workspace, not by the client's directory.
+- `_paseo/workspaces/list` and `_paseo/workspaces_changed`, each workspace with its `kind`, `status`, `activityAt` and `project` (`id`, `name`, `root`); on a remote target the `Workspace` option also offers `New workspace in <project root>`; `session/list` on a remote target lists by workspace, not by the client's directory.
