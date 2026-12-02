@@ -1,6 +1,6 @@
 {
   "name": "paseo-acp-bridge",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "An ACP agent over stdio that exposes Paseo agents as ACP sessions",
   "type": "module",
   "license": "Apache-2.0",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 First version. An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions, built and checked against Paseo 0.18.1 (`@getpaseo/client` 0.18.1, pinned exactly).
 
