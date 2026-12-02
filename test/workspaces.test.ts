@@ -41,8 +41,36 @@ describe("choosing a workspace", () => {
   const named = workspaceEntry({ id: "wks_odd", name: "/srv/app", title: null, workspaceDirectory: "/srv/other", projectRootPath: "/srv/other" });
 
   test("the entry: ID, name, title when set, and the host path (workspaceDirectory, else projectRootPath)", () => {
-    expect(app).toEqual({ id: "wks_app", name: "app", path: "/srv/app" });
-    expect(lib).toEqual({ id: "wks_lib", name: "lib", title: "Library", path: "/srv/lib" });
+    expect(app).toMatchObject({ id: "wks_app", name: "app", path: "/srv/app" });
+    expect(lib).toMatchObject({ id: "wks_lib", name: "lib", title: "Library", path: "/srv/lib" });
+    expect(app).not.toHaveProperty("title");
+  });
+
+  test("the entry carries kind, status, activityAt and the project (custom name over display name, root path), null when absent", () => {
+    const full = workspaceEntry({
+      id: "wks_w",
+      name: "feature",
+      title: null,
+      workspaceDirectory: "/srv/app-feature",
+      projectRootPath: "/srv/app",
+      workspaceKind: "worktree",
+      status: "running",
+      activityAt: "2026-12-01T09:00:00.000Z",
+      projectId: "proj_1",
+      projectDisplayName: "app",
+      projectCustomName: "The App",
+    });
+    expect(full).toEqual({
+      id: "wks_w",
+      name: "feature",
+      path: "/srv/app-feature",
+      kind: "worktree",
+      status: "running",
+      activityAt: "2026-12-01T09:00:00.000Z",
+      project: { id: "proj_1", name: "The App", root: "/srv/app" },
+    });
+    expect(workspaceEntry({ id: "x", name: "x", projectRootPath: "/srv/x", projectId: "p", projectDisplayName: "x", projectCustomName: null }).project.name).toBe("x");
+    expect(app).toMatchObject({ kind: null, status: null, activityAt: null });
   });
 
   test("By name: by name first, then by title, then by host path", () => {
@@ -105,6 +133,12 @@ describe("The Workspace option's plan", () => {
     expect(result.joinable).toEqual(all);
     expect(result.newFolders).toEqual([{ value: "new:/work/app", path: "/work/app" }, { value: "new:/work/lib", path: "/work/lib" }]);
     expect(result.selected).toBe("");
+  });
+
+  test("Remote: a project root that is no workspace's path is offered too, once", () => {
+    const wt = workspaceEntry({ id: "wks_wt", name: "wt", workspaceDirectory: "/work/app-wt", projectRootPath: "/work/app", projectId: "p", projectDisplayName: "app" });
+    const result = plan({ remote: true, cwd: "/x", cwdUsable: false, workspaces: [wt, chat1] });
+    expect(result.newFolders.map((f) => f.value)).toEqual(["new:/work/app-wt", "new:/work/app"]);
   });
 
   test("Remote with --workspace: only that folder is offered for a new workspace, and it is selected", () => {

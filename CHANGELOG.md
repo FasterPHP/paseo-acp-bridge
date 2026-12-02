@@ -10,10 +10,14 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 - `--version` prints the bridge and client versions, `--help` lists the options and the `import` subcommand, both without connecting to a daemon. Options: `--provider`, `--home`, `--host`, `--workspace`, `--debug`.
 - Bun is the runtime; Node 24.2 or later can run `src/main.ts` from source as a best effort.
 
+### Fixes
+
+- The `config_option_update` sent after a first prompt keeps the `Workspace` option: until the created workspace's ID is known it holds the new-workspace entry the session was created with.
+
 ### The daemon
 
 - The daemon target follows the Paseo CLI (`--home`, `--host`, `PASEO_HOME`, `PASEO_HOST`, else `~/.paseo`), the endpoint comes from `paseo.pid`, and credentials from `PASEO_PASSWORD`, the host URI or the home's local credential.
-- The bridge never starts Paseo. Detection is by connecting, and repeats on every request that needs the daemon, also while the SDK reconnects. `initialize` carries the daemon's state and, for a home target, `startCommand`; the `daemon_unreachable` message names the same command.
+- The bridge never starts Paseo. Detection is by connecting, and repeats on every request that needs the daemon, also while the SDK reconnects. `initialize` carries the daemon's state and, for a home target, `startCommand`; the `daemon_unreachable` message names the same command. When Paseo Desktop is installed and the target is the default local home, `initialize` also carries `desktop: true` and the message adds `, or open Paseo Desktop`.
 - `_paseo/connection` reports `reconnecting`, `connected` and `disconnected`. When the SDK gives up after a refused password, open prompts fail with `daemon_auth_failed` and the next request connects afresh and binds the sessions again.
 - Errors carry only `{ paseo: { error, target? } }` as data, with every detail in the message.
 
@@ -21,6 +25,7 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 
 - `session/list` (paged, filtered by `cwd` and provider), `session/load` with complete backfill, `session/resume`, `session/prompt` answered on its own turn's end and refused with `turn_running` while another client's turn runs, `session/cancel` for any running turn, and detach when the client leaves.
 - `session/new` creates the agent with the first prompt, so an abandoned session leaves nothing in Paseo.
+- The `Provider` config option on a new session: Paseo's available providers by label, defaulting to `_meta.paseo.provider` or `--provider` (else none, and the first prompt fails with `no_provider`), settable until the first prompt, rebuilding the model, mode and thought level options for the chosen provider; a created, loaded or resumed session reports only its own provider. One client entry without `--provider` therefore covers every provider.
 - Config options (model, mode, thought level, `auto_accept`) from the provider's discovery, offered only where settable, with `session/set_config_option`, `session/set_mode` and `config_option_update`; `available_commands_update`; `_paseo/providers/list`.
 - Gap recovery after a reconnect, `_paseo/timeline_reset` when the daemon's history was replaced or cannot be read, and `session_not_found` and `session_unreadable` with readable messages.
 - `_paseo/turn`, `_paseo/permission_resolved` and `_meta.paseo` on sessions, all optional for a client.
@@ -37,4 +42,4 @@ First version. An ACP agent over stdio that exposes the agents of a Paseo daemon
 
 - Targets are local (a home, loopback, a Unix socket or pipe) or remote; `initialize` reports `daemon.remote` and the `workspaces` extension. A new session on a local target runs in the client's directory, created through that directory's single workspace.
 - On a remote target a workspace is chosen with the `Workspace` config option (settable until the first prompt) or `--workspace <name or path>`, else the first prompt fails with `workspace_required`; an unknown or unusable choice or directory fails with `workspace_unavailable`. Paths are never translated.
-- `_paseo/workspaces/list` and `_paseo/workspaces_changed`; `session/list` on a remote target lists by workspace, not by the client's directory.
+- `_paseo/workspaces/list` and `_paseo/workspaces_changed`, each workspace with its `kind`, `status`, `activityAt` and `project` (`id`, `name`, `root`); on a remote target the `Workspace` option also offers `New workspace in <project root>`; `session/list` on a remote target lists by workspace, not by the client's directory.

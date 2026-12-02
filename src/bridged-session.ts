@@ -66,7 +66,7 @@ export const UNREQUESTED_CANCEL_HOLD_MS = 2500;
 
 export const DAEMON_STOPPED_MESSAGE = "Paseo stopped while this turn was running";
 
-export const TURN_RUNNING_MESSAGE = "A turn started on another Paseo client is running; wait for it to end or cancel it";
+export const TURN_RUNNING_MESSAGE = "A turn is already running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
 export interface SessionIo {

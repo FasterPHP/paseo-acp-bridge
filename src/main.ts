@@ -38,7 +38,7 @@ export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | 
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
 
-  --provider <id>            the Paseo provider for new sessions
+  --provider <id>            the default Paseo provider for new sessions
   --home <dir>               the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
   --host <host>              the daemon at this host (else PASEO_HOST)
   --workspace <name or path> the folder for new sessions' workspaces (a workspace's name, title or host path; each new session

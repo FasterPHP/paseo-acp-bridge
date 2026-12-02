@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Glob } from "bun";
 import * as adapter from "../src/paseo-adapter.ts";
+import { bound } from "./timing.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -68,7 +69,7 @@ describe("adapter contract", () => {
   test("connect to a port nobody listens on rejects within the timeout", async () => {
     const started = Date.now();
     await expect(adapter.connect({ endpoint: "127.0.0.1:16798", connectTimeoutMs: 1000 })).rejects.toBeDefined();
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(bound(3000));
   });
 
   test("only src/paseo-adapter.ts imports @getpaseo/client/internal or @getpaseo/client/node", () => {

@@ -11,8 +11,8 @@
 // - Start command: named for the user, never run. The default home with the user unit
 //   `paseo.service` names systemd; any other home `paseo daemon start --home <home>`; a host
 //   target names none. The bridge starts nothing.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { bridgeError } from "./errors.ts";
 import { DebugLog } from "./log.ts";
 import { connect as adapterConnect, PaseoConnectError, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
@@ -41,8 +41,33 @@ export function startCommand(target: Target, env: Env = process.env): string | u
   return ["paseo", "daemon", "start", "--home", target.home].map(shellWord).join(" ");
 }
 
+/** Whether Paseo Desktop is installed: macOS the app bundle; Linux a `paseo-desktop` program on the `PATH` or a `paseo*.desktop` file in an `applications` directory. Checks are injectable. */
+export function desktopInstalled(
+  context: { platform?: string; env?: Env; exists?: (path: string) => boolean; list?: (dir: string) => string[] } = {},
+): boolean {
+  const env = context.env ?? process.env;
+  const exists = context.exists ?? existsSync;
+  const list =
+    context.list ??
+    ((dir: string) => {
+      try {
+        return readdirSync(dir);
+      } catch {
+        return [];
+      }
+    });
+  const home = env.HOME ?? "";
+  if ((context.platform ?? process.platform) === "darwin") {
+    return exists("/Applications/Paseo.app") || (home !== "" && exists(join(home, "Applications", "Paseo.app")));
+  }
+  if ((env.PATH ?? "").split(delimiter).some((dir) => dir !== "" && exists(join(dir, "paseo-desktop")))) return true;
+  const dataDirs = (env.XDG_DATA_DIRS ?? "/usr/local/share:/usr/share").split(":").filter((dir) => dir !== "");
+  const dataHome = env.XDG_DATA_HOME ?? (home === "" ? "" : join(home, ".local", "share"));
+  return [dataHome, ...dataDirs].filter((dir) => dir !== "").some((dir) => list(join(dir, "applications")).some((name) => /^paseo.*\.desktop$/i.test(name)));
+}
+
 /** The message for a daemon-needing method while the daemon is unreachable. */
-export function unreachableMessage(target: Target, command: string | undefined, reconnecting = false, context: { platform?: string; env?: Env } = {}): string {
+export function unreachableMessage(target: Target, command: string | undefined, reconnecting = false, context: { platform?: string; env?: Env; desktop?: boolean } = {}): string {
   const where = describeTarget(target);
   // The default home on macOS: Paseo Desktop owns it, and the bare command starts it (no `--home`).
   if (!reconnecting && target.kind === "home" && target.isDefault && (context.platform ?? process.platform) === "darwin") {
@@ -52,7 +77,7 @@ export function unreachableMessage(target: Target, command: string | undefined, 
   }
   if (reconnecting) return `Lost the connection to Paseo (${where}); reconnecting, try again shortly`;
   if (target.kind === "host") return `Paseo is not reachable (${where}); check the host and that its daemon is running`;
-  return command ? `Paseo is not running (${where}); start it with: \`${command}\`` : `Paseo is not running (${where})`;
+  return command ? `Paseo is not running (${where}); start it with: \`${command}\`${context.desktop === true ? ", or open Paseo Desktop" : ""}` : `Paseo is not running (${where})`;
 }
 
 /** `_meta.paseo.daemon` at initialisation. */
@@ -66,6 +91,8 @@ export interface DaemonInfo {
   home?: string;
   /** The command the user can run to start the daemon (a home target only). The bridge never runs it. */
   startCommand?: string;
+  /** Paseo Desktop is installed and the target is the default local home, so opening it starts the daemon too. */
+  desktop?: boolean;
   serverId?: string;
   version?: string;
 }
@@ -84,6 +111,8 @@ export interface DaemonOptions {
   readonly log?: DebugLog;
   readonly appVersion?: string;
   readonly connectTimeoutMs?: number;
+  /** Whether Paseo Desktop is installed, replaceable in tests. */
+  readonly desktopInstalled?: () => boolean;
   /** The adapter's `connect`, replaceable in tests. */
   readonly connect?: (options: PaseoConnectOptions) => Promise<PaseoConnection>;
 }
@@ -102,6 +131,7 @@ export class Daemon {
   private readonly connectTimeoutMs: number;
   private readonly connectImpl: (options: PaseoConnectOptions) => Promise<PaseoConnection>;
   private readonly appVersion: string | undefined;
+  private readonly desktopCheck: () => boolean;
   private current: PaseoConnection | null = null;
   private unsubscribe: (() => void) | undefined;
   private statusValue: DaemonStatus = "unreachable";
@@ -122,6 +152,12 @@ export class Daemon {
     this.connectTimeoutMs = options.connectTimeoutMs ?? DETECT_TIMEOUT_MS;
     this.connectImpl = options.connect ?? adapterConnect;
     this.appVersion = options.appVersion;
+    this.desktopCheck = options.desktopInstalled ?? (() => desktopInstalled({ env: this.env }));
+  }
+
+  /** Paseo Desktop is installed and this is the default local home (not `--home` or `--host`). */
+  get desktop(): boolean {
+    return this.target.kind === "home" && this.target.isDefault && this.desktopCheck();
   }
 
   get status(): DaemonStatus {
@@ -301,7 +337,7 @@ export class Daemon {
 
   /** `daemon_unreachable`; while the SDK reconnects (and `reconnecting` allows) it says the connection is lost. */
   unreachableError(reconnecting = this.current !== null && this.statusValue === "reconnecting") {
-    return bridgeError("daemon_unreachable", unreachableMessage(this.target, this.startCommand, reconnecting, { env: this.env }), describeTarget(this.target));
+    return bridgeError("daemon_unreachable", unreachableMessage(this.target, this.startCommand, reconnecting, { env: this.env, desktop: this.desktop }), describeTarget(this.target));
   }
 
   /** `_meta.paseo.daemon`. */
@@ -317,6 +353,7 @@ export class Daemon {
       remote: isRemoteTarget(this.target, this.env),
       ...(this.target.kind === "home" ? { home: this.target.home } : {}),
       ...(command ? { startCommand: command } : {}),
+      ...(this.desktop ? { desktop: true } : {}),
       ...(serverId ? { serverId } : {}),
       ...(version ? { version } : {}),
     };
