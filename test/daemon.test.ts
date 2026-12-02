@@ -10,6 +10,7 @@ import { Daemon, desktopInstalled, startCommand, unitFilePath, unreachableMessag
 import { BRIDGE_ERROR_RPC_CODE } from "../src/errors.ts";
 import type { Target } from "../src/target.ts";
 import { caught, envWith, paseoMeta, spawnBridge, stubProgram, tempDir, type StubProgram } from "./bridge-process.ts";
+import { bound } from "./timing.ts";
 
 const servers: Server[] = [];
 const sockets = new Set<Socket>();
@@ -89,7 +90,7 @@ describe("Daemon detection by connecting", () => {
     const result = await initialiseTimed([], { ...box.env, PASEO_HOME: paseoHome });
     expect(result.meta.daemon).toMatchObject({ state: "unreachable", target: `home ${paseoHome}`, startCommand: `paseo daemon start --home ${paseoHome}` });
     expect(result.meta.daemon.serverId).toBeUndefined();
-    expect(result.fromRequest).toBeLessThan(2000);
+    expect(result.fromRequest).toBeLessThan(bound(2000));
     console.log(`no pid file: initialize ${result.fromRequest} ms after the request, ${result.fromSpawn} ms after spawn`);
     noCalls(box.paseo, box.systemctl);
   });
@@ -104,7 +105,7 @@ describe("Daemon detection by connecting", () => {
     const result = await initialiseTimed([], { ...box.env, PASEO_HOME: paseoHome });
     expect(result.meta.daemon).toMatchObject({ state: "unreachable", target: `127.0.0.1:${port}`, startCommand: `paseo daemon start --home ${paseoHome}` });
     expect(result.meta.daemon.serverId).toBeUndefined();
-    expect(result.fromRequest).toBeLessThan(2000);
+    expect(result.fromRequest).toBeLessThan(bound(2000));
     console.log(`stale pid file: initialize ${result.fromRequest} ms after the request, ${result.fromSpawn} ms after spawn`);
     noCalls(box.paseo, box.systemctl);
   });
@@ -116,7 +117,7 @@ describe("Daemon detection by connecting", () => {
     writePid(paseoHome, `127.0.0.1:${port}`);
     const result = await initialiseTimed([], { ...box.env, PASEO_HOME: paseoHome });
     expect(result.meta.daemon).toMatchObject({ state: "unreachable", target: `127.0.0.1:${port}` });
-    expect(result.fromRequest).toBeLessThan(2000);
+    expect(result.fromRequest).toBeLessThan(bound(2000));
     console.log(`refusing endpoint: initialize ${result.fromRequest} ms after the request, ${result.fromSpawn} ms after spawn`);
   });
 
@@ -127,7 +128,7 @@ describe("Daemon detection by connecting", () => {
     writePid(paseoHome, `127.0.0.1:${port}`);
     const result = await initialiseTimed([], { ...box.env, PASEO_HOME: paseoHome });
     expect(result.meta.daemon).toMatchObject({ state: "unreachable", target: `127.0.0.1:${port}` });
-    expect(result.fromRequest).toBeLessThan(2000);
+    expect(result.fromRequest).toBeLessThan(bound(2000));
     console.log(`silent endpoint: initialize ${result.fromRequest} ms after the request, ${result.fromSpawn} ms after spawn`);
   });
 });

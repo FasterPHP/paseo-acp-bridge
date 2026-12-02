@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { isOwnStub, main as install, MARKER } from "../scripts/install-cli.ts";
 import { BRIDGE_VERSION } from "../src/version.ts";
 import { tempDir } from "./bridge-process.ts";
+import { bound } from "./timing.ts";
 
 const root = resolve(import.meta.dir, "..");
 const installedClient = JSON.parse(readFileSync(join(root, "node_modules", "@getpaseo", "client", "package.json"), "utf8")).version as string;
@@ -116,7 +117,7 @@ describe("--version and --help", () => {
     const run = Bun.spawnSync([process.execPath, join(root, "src/main.ts"), "--version"], { env: { ...runEnv(), PASEO_HOME: tempDir("no-daemon") } });
     expect(run.exitCode).toBe(0);
     expect(run.stdout.toString()).toBe(`paseo-acp-bridge ${BRIDGE_VERSION} (@getpaseo/client ${installedClient})\n`);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(bound(2000));
   });
 
   test("--help lists the options and the import subcommand and exits 0", () => {
