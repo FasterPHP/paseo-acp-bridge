@@ -2,25 +2,40 @@
 
 An [Agent Client Protocol](https://agentclientprotocol.com) (ACP) agent over stdio that exposes the agents of a [Paseo](https://paseo.sh) daemon as ACP sessions. Any ACP client (acp-tui, Zed's agent panel, JetBrains AI Chat) can then list, open, prompt and answer the permissions of the same agents that Paseo Desktop and the Paseo app show, with every client seeing the same conversation.
 
-Status: unreleased (0.1.0 in preparation). Interfaces may change without notice.
+Status: 0.1.0 released; 0.2.0 (the npm package) in preparation. Interfaces may change without notice.
 
 It is a plain ACP agent to every client: nothing beyond standard ACP is needed to use it. The `_paseo/*` methods and notifications and the `_meta.paseo` fields add detail for clients that know them, and are harmless when ignored.
 
 ## Requirements
 
-- [Bun](https://bun.sh) 1.3.14 or later: the runtime the launcher uses.
+- [Bun](https://bun.sh) 1.3.14 or later: the runtime the launcher uses, also when the package is installed with npm.
+- Linux or macOS. Windows is not supported: the launcher is a POSIX `sh` script.
 - Node 24.2 or later can run `src/main.ts` from source (Node's type stripping, no build step) as a best effort; a test runs the bridge under Node when it is on the `PATH`.
 - A Paseo daemon (`@getpaseo/cli`). The bridge is built and checked against Paseo **0.18.1** (`@getpaseo/client` 0.18.1, pinned exactly); other versions may work and are not checked.
 - The bridge never starts Paseo. When the daemon is not running it says so, with the command that starts it, and detects the daemon again on every request that needs it.
 
 ## Install
 
+From npm (Bun must be installed, since the command runs under it):
+
 ```sh
-git clone <this repository> paseo-acp-bridge
+bun add -g paseo-acp-bridge
+# or
+npm install -g paseo-acp-bridge
+
+paseo-acp-bridge --version   # paseo-acp-bridge <version> (@getpaseo/client <version>)
+```
+
+Update with the same command. An ACP client can also run the bridge without installing it, through `bunx paseo-acp-bridge@<version>` (see below); pin the version, so a client never runs a release you have not chosen.
+
+Or from a checkout:
+
+```sh
+git clone https://github.com/FasterPHP/paseo-acp-bridge
 cd paseo-acp-bridge
 bun install
 bun run install-cli          # writes ~/.local/bin/paseo-acp-bridge
-paseo-acp-bridge --version   # paseo-acp-bridge <version> (@getpaseo/client <version>)
+paseo-acp-bridge --version
 ```
 
 `install-cli` writes a small stub that runs this checkout's launcher, so updating the checkout (`git pull`, `bun install`) updates the command: run it again only if the checkout moves. `--dir <path>` installs elsewhere, `--force` replaces a file the script did not write, `--uninstall` removes the stub. It warns when the directory is not on your `PATH`. Linux and macOS.
@@ -52,7 +67,19 @@ acp-tui (`config.jsonc`):
 }
 ```
 
-then `acp-tui paseo`. A client that does not search the `PATH` needs the full path of the command. A remote daemon is reached with `--host` or `PASEO_HOST` (`PASEO_PASSWORD` for its password).
+then `acp-tui paseo`. Without an installed command, a client can start the bridge through Bun, for example in Zed (and in the same way in JetBrains' ACP configuration, with its command and arguments fields):
+
+```json
+"agent_servers": {
+  "Paseo": {
+    "type": "custom",
+    "command": "bunx",
+    "args": ["paseo-acp-bridge@0.2.0", "--provider", "claude"]
+  }
+}
+```
+
+A client that does not search the `PATH` needs the full path of the command (`bunx` included). A remote daemon is reached with `--host` or `PASEO_HOST` (`PASEO_PASSWORD` for its password).
 
 A daemon on another machine needs a folder for each new session, since a directory on your machine means nothing there: add one entry per folder, with `--workspace <name or path>` (a workspace's name or title, as Paseo lists it, or its path on the daemon's host), or choose it with the `Workspace` config option in a client that shows config options. See [Workspaces](#workspaces).
 
@@ -110,6 +137,14 @@ A Paseo daemon groups agents by workspace (a directory on its host). A target is
 ### Importing a session
 
 `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` brings a session of a provider's own store (one made by running that provider's agent directly) into Paseo and prints `Imported session <id> from <provider> as Paseo agent <agent id>` (with `--json`, `{ "sessionId": ..., "check": ... }`), after which `session/load` opens the new agent with the imported history. It first checks whether the provider's program still has the session open and refuses if so (`session_open`: stop it there first); where the bridge cannot tell, it says so in the question. On a terminal it asks before importing; `--yes` skips the question, and without a terminal and without `--yes` it refuses. The same import is the extension method `_paseo/import { provider, sessionId, cwd }`, which never asks: confirming is the caller's duty. It answers `{ sessionId, check }`.
+
+#### Moving a session from another ACP client
+
+To carry on in Paseo a session you started directly with an ACP client (Zed, JetBrains, acp-tui running the harness itself):
+
+1. End the session in that client: close its thread or terminal, so the provider's program no longer has it open (the import refuses with `session_open` otherwise). In Zed, close the agent thread.
+2. Run `paseo-acp-bridge import <session id> --provider <p>`, for example `--provider claude` or `--provider codex`, from the session's folder (or with `--cwd <dir>`). Answer the question, or pass `--yes`.
+3. In the client, open the session from the bridge's entry (`Paseo` in the examples above): it appears in the session list with its history, ready to continue, and Paseo Desktop and the app show it too.
 
 ### Known limits
 
