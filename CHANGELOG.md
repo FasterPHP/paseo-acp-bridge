@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (Unreleased)
+
+### Install
+
+- Published to npm as `paseo-acp-bridge`: `bun add -g paseo-acp-bridge` or `npm install -g paseo-acp-bridge` (Bun is needed at run time; Linux and macOS, not Windows). The package holds `bin/`, `src/`, the README, this changelog, `LICENSE` and `NOTICE`, and no tests or scripts. The launcher resolves its real path, so it runs from the symbolic link a global install creates.
+- `bunx paseo-acp-bridge@<version>` works as an ACP client's command, with no install.
+- The README gives the install lines, the `bunx` entry and a walkthrough for moving a session from another ACP client with `paseo-acp-bridge import`.
+- A package test packs the bridge, checks the file list, installs it into a scratch prefix and runs `--version`, and runs `--help` through `bunx`.
+
 ## 0.1.0
 
 First version. An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions, built and checked against Paseo 0.18.1 (`@getpaseo/client` 0.18.1, pinned exactly).

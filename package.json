@@ -2,11 +2,35 @@
   "name": "paseo-acp-bridge",
   "version": "0.1.0",
   "description": "An ACP agent over stdio that exposes Paseo agents as ACP sessions",
+  "keywords": [
+    "acp",
+    "agent-client-protocol",
+    "paseo",
+    "bridge",
+    "zed",
+    "jetbrains"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FasterPHP/paseo-acp-bridge.git"
+  },
+  "homepage": "https://github.com/FasterPHP/paseo-acp-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/FasterPHP/paseo-acp-bridge/issues"
+  },
   "type": "module",
   "license": "Apache-2.0",
   "bin": {
     "paseo-acp-bridge": "./bin/paseo-acp-bridge"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "engines": {
     "bun": ">=1.3.14",
     "node": ">=24.2"
