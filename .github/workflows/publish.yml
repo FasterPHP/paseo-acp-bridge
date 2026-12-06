@@ -1,0 +1,48 @@
+# Publishes paseo-acp-bridge to npm, by hand only: there is no push, tag or release trigger. It
+# authenticates with npm's trusted publishing (GitHub Actions OIDC, the id-token permission
+# below), so no npm token is stored in the repository or its secrets. Until the package's trusted
+# publisher is configured on npmjs.com (this repository and this workflow file), the publish step
+# is refused and nothing is published. Start it from the tag being released.
+name: publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same Bun as the CI workflow; keep it exact and raise it deliberately.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+
+      # Trusted publishing needs a recent npm (11.5.1 or later); Node 24 ships one.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # The package as `bun pm pack` builds it (the files list in package.json), listed for the log.
+      - name: Pack
+        id: pack
+        run: |
+          bun pm pack
+          version="$(node -p 'require("./package.json").version')"
+          tarball="paseo-acp-bridge-${version}.tgz"
+          test -f "$tarball"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          tar -tzf "$tarball"
+
+      - name: Publish
+        run: npm publish --provenance --access public "./${{ steps.pack.outputs.tarball }}"
