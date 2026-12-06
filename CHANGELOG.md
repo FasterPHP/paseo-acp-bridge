@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Releases are published to npm from GitHub Actions (the `publish` workflow, started by hand from the release tag) through npm's trusted publishing, with provenance and no stored token.
+
 ## 0.2.0
 
 ### Install

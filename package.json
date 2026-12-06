@@ -1,6 +1,6 @@
 {
   "name": "paseo-acp-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "An ACP agent over stdio that exposes Paseo agents as ACP sessions",
   "keywords": [
     "acp",
