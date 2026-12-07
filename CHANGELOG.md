@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Moving a harness's session to Paseo
+
+- `paseo-acp-bridge import --current --provider <p>`, run inside a harness, imports nothing and needs no daemon: it finds the session's ID and directory from the harness's environment and files (Claude Code, Codex and OpenCode; Auggie names no session, so it gives the `--latest` line) and prints the command to run after exiting. `--yes` is refused with it, since importing an open session forks it.
+- `paseo-acp-bridge import --latest --provider <p> [--cwd <dir>]` picks the newest session of the directory in the provider's own store that is not open (Claude Code, Codex, OpenCode and Auggie; Auggie by its git root), names it in the question and imports it as `import <session id>` does.
+- The provider ID comes from Paseo's own configuration (`$PASEO_HOME/config.json`, read-only, local daemons only): a provider that extends the harness's built-in provider, or an `acp` provider running its adapter, is used in the printed command (one command per provider when there are several). When the daemon refuses a provider as unknown or disabled, the bridge shows its reason and adds `Pass --provider <x>.` with those candidates.
+- The check for an open session maps such a custom provider (for example `claude-acp`) to its harness's row instead of answering `unknown`.
+- `paseo-acp-bridge install-skill [--yes] [--uninstall]` installs the `move-to-paseo` skill: `~/.agents/skills/move-to-paseo/SKILL.md`, Codex's user-only policy beside it, and a link from Claude Code's skills directory when it exists. It lists its actions and asks first, never overwrites a file or link it did not write, and `--uninstall` undoes it. Nothing installs it automatically.
+- The `move-to-paseo` skill (`/move-to-paseo` in Claude Code and OpenCode, `$move-to-paseo` in Codex, `skill:move-to-paseo` in Auggie) runs `import --current` and shows its output; it never imports.
+- The README has a section "Moving a session to Paseo" with the skill, the steps without it, and a note for each harness.
+
 ## 0.2.1
 
 - Releases are published to npm from GitHub Actions (the `publish` workflow, started by hand from the release tag) through npm's trusted publishing, with provenance and no stored token.
