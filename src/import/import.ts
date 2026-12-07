@@ -6,6 +6,7 @@
 // session of its own, and the import needs no discovery.
 import { bridgeError } from "../errors.ts";
 import type { PaseoConnection } from "../paseo-adapter.ts";
+import { importableOf, notImportableMessage } from "./handover.ts";
 import { checkOpenSession, type CheckContext, type OpenCheck } from "./check.ts";
 
 export interface ImportRequest {
@@ -44,6 +45,8 @@ function reasonOf(error: unknown): string {
 }
 
 export async function importSession(connection: PaseoConnection, request: ImportRequest, options: ImportOptions): Promise<ImportResult> {
+  const importable = importableOf(request.provider);
+  if (!importable.importable) throw bridgeError("import_failed", notImportableMessage(request.provider, importable.alternative), options.target);
   const check = await checkOpenSession(request.provider, request.sessionId, options.context);
   if (check.state === "open") throw bridgeError("session_open", sessionOpenMessage(request.sessionId, check), options.target);
   if (options.confirm && !(await options.confirm(check))) throw new ImportDeclined("The import was declined");

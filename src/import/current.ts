@@ -1,0 +1,54 @@
+// `import --current`: what to do to move the session this command runs in to Paseo. It prints
+// steps and never imports, never builds a `Daemon` and never touches the network: the session is
+// still open, so importing it now would fork it.
+import { shellWord } from "../daemon.ts";
+import { currentSessionOf, environmentMismatch, getHandoverRow, harnessName, importableOf, notImportableMessage, type HandoverEnv } from "./handover.ts";
+
+export interface CurrentOutcome {
+  /** Text for stdout, or the JSON line. */
+  readonly stdout: string;
+  /** 0 when steps or the alternative were printed, 1 when nothing could be said. */
+  readonly status: number;
+}
+
+/** The import command for a known session. */
+function importCommand(provider: string, sessionId: string, cwd: string): string {
+  return ["paseo-acp-bridge", "import", sessionId, "--provider", provider, "--cwd", cwd].map(shellWord).join(" ");
+}
+
+function latestCommand(provider: string, cwd?: string): string {
+  return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd])].map(shellWord).join(" ");
+}
+
+export function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean): CurrentOutcome {
+  const importable = importableOf(provider);
+  const found = currentSessionOf(provider, env, cwd);
+  const sessionId = found.found ? found.sessionId : null;
+  const dir = found.found ? found.cwd : cwd;
+  const harness = harnessName(provider);
+  if (!importable.importable) {
+    const text = `${notImportableMessage(provider, importable.alternative)}\n`;
+    return { stdout: json ? `${JSON.stringify({ provider, sessionId, cwd: dir, importable: false, command: null })}\n` : text, status: 0 };
+  }
+  const command = found.found ? importCommand(provider, found.sessionId, found.cwd) : latestCommand(provider, cwd);
+  if (json) return { stdout: `${JSON.stringify({ provider, sessionId, cwd: dir, importable: true, command })}\n`, status: 0 };
+  const lines: string[] = [];
+  const mismatch = environmentMismatch(provider, env);
+  if (mismatch !== undefined) lines.push(`This environment looks like ${mismatch.harness}, not ${harness}; using --provider ${provider}.`);
+  if (!found.found) lines.push(`The bridge cannot find this session's ID for ${harness}.`);
+  lines.push(`To move this ${harness} session to Paseo:`, `  1. Exit ${harness}.`, "  2. In a terminal, run:", `     ${command}`);
+  if (found.found) {
+    lines.push(`     (or, from ${dir}: ${latestCommand(provider)})`);
+    if (found.note !== undefined) lines.push(`Note: ${found.note}.`);
+  }
+  lines.push(
+    "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",
+    "Do not run the import before exiting: importing an open session forks it.",
+  );
+  return { stdout: `${lines.join("\n")}\n`, status: 0 };
+}
+
+/** Whether the provider's row can list sessions (for `--latest`). */
+export function canListSessions(provider: string): boolean {
+  return getHandoverRow(provider)?.latest !== undefined;
+}

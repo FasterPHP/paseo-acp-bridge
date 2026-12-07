@@ -1,9 +1,12 @@
-// The `import` subcommand: `paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>]
-// [--yes] [--json]`, with the bridge's target options. It runs the open-session check, asks on its
-// terminal (unless `--yes`), imports through Paseo and reports the new Paseo agent.
+// The `import` subcommand: `paseo-acp-bridge import <session id> | --current | --latest --provider
+// <p> [--cwd <dir>] [--yes] [--json]`, with the bridge's target options. It runs the open-session
+// check, asks on its terminal (unless `--yes`), imports through Paseo and reports the new Paseo
+// agent. `--current` only prints how to move the session it runs in (see `current.ts`): it returns
+// before any daemon is built.
 //
-// Exit status: 0 imported, 1 refused or failed (open session, declined, no terminal and no
-// `--yes`, daemon unreachable, Paseo's refusal), 2 usage.
+// Exit status: 0 imported (or, for `--current`, steps printed), 1 refused or failed (open session,
+// declined, no terminal and no `--yes`, daemon unreachable, Paseo's refusal, a provider Paseo cannot
+// import), 2 usage.
 import { createInterface } from "node:readline";
 import { bridgeErrorCode } from "../errors.ts";
 import { Daemon, type DaemonOptions } from "../daemon.ts";
@@ -12,21 +15,31 @@ import { secretsOf, selectTarget, TargetError, describeTarget } from "../target.
 import { BRIDGE_VERSION } from "../version.ts";
 import { ImportDeclined, importSession } from "./import.ts";
 import type { OpenCheck } from "./check.ts";
+import { canListSessions, describeCurrent } from "./current.ts";
+import { importableOf, notImportableMessage } from "./handover.ts";
 
-export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
+export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
 
 Brings a session of a provider's own store into Paseo, after checking that nothing has it open.
+Name the session in exactly one way:
+
+  <session id>    the session's ID
+  --current       print how to move the session you are running in (never imports; it is still open)
+  --latest        the provider's newest session for the directory that is not open
 
   --provider <p>  the Paseo provider the session belongs to (required)
   --cwd <dir>     the session's working directory (default: the current directory)
-  --yes           do not ask for confirmation
+  --yes           do not ask for confirmation (not with --current)
   --json          print { "sessionId": ..., "check": ... } instead of a sentence
   --home <dir>    the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
   --host <host>   the daemon at this host (else PASEO_HOST)
 `;
 
 interface ImportArgs {
+  /** The session's ID; empty with `--current` and `--latest`. */
   sessionId: string;
+  current: boolean;
+  latest: boolean;
   provider: string;
   cwd?: string;
   yes: boolean;
@@ -41,7 +54,7 @@ class ImportUsageError extends Error {}
 
 /** Parses the arguments after `import`. */
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
-  const out: Partial<ImportArgs> & { yes: boolean; json: boolean; debug: boolean; help: boolean } = { yes: false, json: false, debug: false, help: false };
+  const out: Partial<ImportArgs> & { yes: boolean; json: boolean; debug: boolean; help: boolean; current: boolean; latest: boolean } = { yes: false, json: false, debug: false, help: false, current: false, latest: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -74,6 +87,12 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
       case "--json":
         out.json = true;
         break;
+      case "--current":
+        out.current = true;
+        break;
+      case "--latest":
+        out.latest = true;
+        break;
       case "--debug":
         out.debug = true;
         break;
@@ -87,10 +106,13 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
     }
   }
   if (out.help) return { ...out, sessionId: "", provider: "" };
-  if (positional.length === 0) throw new ImportUsageError("A session ID is required");
   if (positional.length > 1) throw new ImportUsageError(`Unexpected argument ${JSON.stringify(positional[1])}`);
+  const forms = positional.length + (out.current ? 1 : 0) + (out.latest ? 1 : 0);
+  if (forms === 0) throw new ImportUsageError("A session ID, `--current` or `--latest` is required");
+  if (forms > 1) throw new ImportUsageError("Give the session in one way only: a session ID, `--current` or `--latest`");
   if (out.provider === undefined || out.provider === "") throw new ImportUsageError("The option `--provider` is required");
-  return { ...out, sessionId: positional[0]!, provider: out.provider };
+  if (out.current && out.yes) throw new ImportUsageError("`--yes` cannot be used with `--current`: this session is still open and cannot be imported from inside it; exit it first, then import it");
+  return { ...out, sessionId: positional[0] ?? "", provider: out.provider };
 }
 
 export interface ImportCommandIo {
@@ -150,6 +172,24 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
   if (args.help) {
     io.stdout(IMPORT_USAGE);
     return 0;
+  }
+  // `--current` never connects: it returns here, before a target or a daemon exists.
+  if (args.current) {
+    const outcome = describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json);
+    io.stdout(outcome.stdout);
+    return outcome.status;
+  }
+  const importable = importableOf(args.provider);
+  if (!importable.importable) {
+    io.stderr(`paseo-acp-bridge: ${notImportableMessage(args.provider, importable.alternative)}\n`);
+    return 1;
+  }
+  if (args.latest) {
+    // Seam for listing: a provider whose row has a `latest` part (`canListSessions`) will have its
+    // newest session that is not open picked here, and `args.sessionId` set to it, before the
+    // question below. No row lists sessions yet, so every provider is refused.
+    io.stderr(`paseo-acp-bridge: The bridge cannot list ${args.provider} sessions${canListSessions(args.provider) ? " yet" : ""}; pass the session's ID instead\n`);
+    return 1;
   }
   let target;
   try {

@@ -78,7 +78,8 @@ describe("Open-session check", () => {
     const dir = join(root, "src/import");
     for (const file of readdirSync(dir)) {
       const text = readFileSync(join(dir, file), "utf8").split("\n").filter((line) => !line.trimStart().startsWith("//")).join("\n");
-      expect(text).not.toMatch(/acp-tui|XDG_STATE_HOME|sessions\.json/);
+      // The handover text may tell a person to run `acp-tui -r`; reading a client's data is what is forbidden.
+      expect(text.replace(/acp-tui -r/g, "")).not.toMatch(/acp-tui|XDG_STATE_HOME|sessions\.json/);
     }
   });
 });
