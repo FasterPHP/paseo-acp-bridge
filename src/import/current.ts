@@ -59,7 +59,7 @@ export function describeCurrent(provider: string, env: HandoverEnv, cwd: string,
   } else {
     lines.push(`  2. In a terminal, run one of these (Paseo here has several ${harness} providers):`);
     for (const candidate of candidates) lines.push(`     ${labelOf(candidate)}`, `     ${commandFor(candidate)}`);
-    if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand("<provider>")} with the provider of one of these)`);
+    if (found.found) lines.push(`     (or, from ${dir}: paseo-acp-bridge import --latest --provider <one of the providers above>)`);
   }
   if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
