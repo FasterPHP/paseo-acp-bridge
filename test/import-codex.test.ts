@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkOpenSession, providersWithRows } from "../src/import/index.ts";
-import { codexLockPath, makeCodexRow, parseProcLocks } from "../src/import/codex.ts";
+import { codexLockPath, holderFromProcLocks, makeCodexRow, parseProcLocks } from "../src/import/codex.ts";
 
 const linux = process.platform === "linux";
 const hasFlock = linux && spawnSync("flock", ["--version"]).status === 0;
@@ -72,6 +72,17 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
     const text = ["1: FLOCK  ADVISORY  WRITE 4242 08:01:777 0 EOF", "2: -> FLOCK  ADVISORY  WRITE 9 08:01:777 0 EOF", "3: FLOCK  ADVISORY  WRITE 55 08:01:778 0 EOF", "4: POSIX  ADVISORY  WRITE 66 08:01:777 0 EOF", "5: FLOCK  ADVISORY  WRITE 77 00:2a:777 0 EOF"].join("\n");
     expect(parseProcLocks(text, 777, 8, 1)).toEqual([4242]);
     expect(parseProcLocks(text, 777, 0, 42)).toEqual([77]);
+  });
+
+  test("same inode on another device (btrfs): confirmed by the holder's open descriptor, else unknown, else none", () => {
+    const text = ["1: FLOCK  ADVISORY  WRITE 4242 00:20:777 0 EOF", "2: FLOCK  ADVISORY  WRITE 55 00:20:778 0 EOF"].join("\n");
+    const run = (fdOpen: (pid: number, path: string) => boolean | null, input = text) => holderFromProcLocks(input, 777, 0, 0x3a, "/h/.codex/thread-writer-locks/s.lock", fdOpen);
+    expect(run((pid, path) => pid === 4242 && path === "/h/.codex/thread-writer-locks/s.lock")).toEqual({ kind: "held", pid: 4242 });
+    expect(run(() => null).kind).toBe("hidden");
+    expect(run(() => false)).toEqual({ kind: "none" });
+    expect(run(() => true, "1: FLOCK  ADVISORY  WRITE 0 00:20:777 0 EOF").kind).toBe("hidden");
+    expect(run(() => true, text.replace("777", "999").replace("778", "999"))).toEqual({ kind: "none" });
+    expect(holderFromProcLocks("1: FLOCK  ADVISORY  WRITE 9 00:3a:777 0 EOF", 777, 0, 0x3a, "/x", () => null)).toEqual({ kind: "held", pid: 9 });
   });
 
   test("macOS and hidden holders by injection: lsof's pid and cwd, a hidden holder is unknown, no holder is not_open", async () => {

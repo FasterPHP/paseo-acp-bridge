@@ -12,6 +12,10 @@
 - The `move-to-paseo` skill (`/move-to-paseo` in Claude Code and OpenCode, `$move-to-paseo` in Codex, `skill:move-to-paseo` in Auggie) runs `import --current` and shows its output; it never imports.
 - The README has a section "Moving a session to Paseo" with the skill, the steps without it, and a note for each harness.
 
+### Fixes
+
+- The check for an open Codex session no longer answers `not_open` for a live thread on btrfs, where `stat` reports the subvolume's device and `/proc/locks` the filesystem's. When only the inode matches, the holder is confirmed by its open descriptor on the lock file, and the answer is `unknown` (with the reason) when that cannot be read.
+
 ## 0.2.1
 
 - Releases are published to npm from GitHub Actions (the `publish` workflow, started by hand from the release tag) through npm's trusted publishing, with provenance and no stored token.

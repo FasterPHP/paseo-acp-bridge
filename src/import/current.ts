@@ -3,7 +3,7 @@
 // still open, so importing it now would fork it.
 import { shellWord } from "../daemon.ts";
 import { providerCandidates, type ProviderCandidate } from "./provider-config.ts";
-import { currentSessionOf, environmentMismatch, harnessName, importableOf, notImportableMessage, rowProviderFor, type HandoverEnv } from "./handover.ts";
+import { currentSessionOf, getHandoverRow, environmentMismatch, harnessName, importableOf, notImportableMessage, rowProviderFor, type HandoverEnv } from "./handover.ts";
 
 export interface CurrentOutcome {
   /** Text for stdout, or the JSON line. */
@@ -55,7 +55,7 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
   const mismatch = environmentMismatch(rows, env);
   if (mismatch !== undefined) lines.push(`This environment looks like ${mismatch.harness}, not ${harness}; using --provider ${provider}.`);
   if (inPaseo) lines.push("This session may already be one Paseo runs (PASEO_AGENT_ID is set); if it shows in Paseo already, there is nothing to move.");
-  if (!found.found) lines.push(`The bridge cannot find this session's ID for ${harness}.`);
+  if (!found.found) lines.push(getHandoverRow(rows)?.noIdReason ?? `The bridge cannot find this session's ID for ${harness}.`);
   lines.push(`To move this ${harness} session to Paseo:`, `  1. Exit ${harness}.`);
   if (candidates.length === 1) {
     lines.push("  2. In a terminal, run:", `     ${command}`);

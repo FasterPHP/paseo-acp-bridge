@@ -43,6 +43,8 @@ export type Importable = { readonly importable: true } | { readonly importable: 
 export interface HandoverRow {
   /** The harness as a person names it ("Claude Code"); the provider ID when absent. */
   readonly harness?: string;
+  /** Why this row has no `current` ID by design (Auggie), as a whole sentence for the output. */
+  readonly noIdReason?: string;
   readonly current?: (env: HandoverEnv, cwd: string) => CurrentSession | Promise<CurrentSession>;
   /** The directory the harness keys its sessions by, for a directory inside it (Auggie: the git root). */
   readonly workspaceRoot?: (cwd: string) => string;
@@ -116,7 +118,7 @@ const ROWS: Record<string, HandoverRow> = {
   claude: { harness: "Claude Code", current: claudeCurrent, latest: (cwd, env) => claudeSessions(cwd, env), importable: YES },
   codex: { harness: "Codex", current: codexCurrent, latest: (cwd, env) => codexSessions(cwd, env), importable: YES },
   opencode: { harness: "OpenCode", current: opencodeCurrent, latest: (cwd, env) => opencodeSessions(cwd, env), importable: YES },
-  auggie: { harness: "Auggie", current: auggieCurrent, workspaceRoot, latest: (cwd, env) => auggieSessions(cwd, env), importable: YES },
+  auggie: { harness: "Auggie", noIdReason: "Auggie does not give its session's ID, so step 2 imports its latest session for this folder.", current: auggieCurrent, workspaceRoot, latest: (cwd, env) => auggieSessions(cwd, env), importable: YES },
 };
 
 /** What an environment says about the harness it belongs to, to cross-check `--provider`. */

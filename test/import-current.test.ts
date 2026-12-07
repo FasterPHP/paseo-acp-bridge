@@ -372,6 +372,8 @@ describe("Handover rows per harness", () => {
     const r = await current(["--provider", "auggie"], { HOME: tempDir("home"), PI_CODING_AGENT: "true" }, join(repo, "sub"));
     expect(r.code).toBe(0);
     expect(r.out).toContain(`paseo-acp-bridge import --latest --provider auggie --cwd ${repo}`);
+    expect(r.out).toContain("Auggie does not give its session's ID, so step 2 imports its latest session for this folder.");
+    expect(r.out).not.toContain("cannot find");
     expect(r.out).not.toContain("looks like");
     expect(JSON.parse((await current(["--provider", "auggie", "--json"], { HOME: tempDir("home") }, join(repo, "sub"))).out)).toMatchObject({ sessionId: null, cwd: repo });
   });
