@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { main } from "../src/main.ts";
-import { renderSkill, runInstallSkillCommand, SKILL_MARKER, type SkillIo } from "../src/skill/install.ts";
+import { renderOpenaiYaml, renderSkill, runInstallSkillCommand, SKILL_MARKER, YAML_MARKER, type SkillIo } from "../src/skill/install.ts";
 import { BRIDGE_VERSION } from "../src/version.ts";
 import { tempDir } from "./bridge-process.ts";
 
@@ -40,6 +40,7 @@ async function run(argv: string[], dir: string, answer: string | null = null, ex
 
 const skillDir = (dir: string) => join(dir, ".agents", "skills", "move-to-paseo");
 const skillFile = (dir: string) => join(skillDir(dir), "SKILL.md");
+const yamlFile = (dir: string) => join(skillDir(dir), "agents", "openai.yaml");
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 
 describe("the skill text", () => {
@@ -64,44 +65,55 @@ describe("the skill text", () => {
     expect(yes[0]).toContain("never add a session ID, `--latest` or `--yes`");
   });
 
+  test("openai.yaml: the user-only policy and a marker holding the version", () => {
+    const text = renderOpenaiYaml();
+    expect(text).toContain("policy:\n  allow_implicit_invocation: false\n");
+    expect(text).toContain(`${YAML_MARKER} ${BRIDGE_VERSION}.`);
+    expect(text).not.toContain("{{version}}");
+    expect(text).not.toContain("\r");
+  });
+
   test("rendering has LF line endings only", () => {
     expect(renderSkill()).not.toContain("\r");
   });
 });
 
 describe("install-skill", () => {
-  test("Fresh install: the file, links to the directory for both harnesses, exit 0", async () => {
+  test("Fresh install: SKILL.md, openai.yaml, a Claude Code link, nothing under .codex, exit 0", async () => {
     const dir = home();
     const r = await run(["--yes"], dir);
     expect(r.status).toBe(0);
     expect(readFileSync(skillFile(dir), "utf8")).toBe(renderSkill());
     expect(readFileSync(skillFile(dir), "utf8")).toContain(SKILL_MARKER);
-    for (const name of [".claude", ".codex"]) {
-      const link = join(dir, name, "skills", "move-to-paseo");
-      expect(isLink(link)).toBe(true);
-      expect(readlinkSync(link)).toBe(skillDir(dir));
-    }
+    expect(readFileSync(yamlFile(dir), "utf8")).toBe(renderOpenaiYaml());
+    expect(readFileSync(yamlFile(dir), "utf8")).toContain("allow_implicit_invocation: false");
+    const link = join(dir, ".claude", "skills", "move-to-paseo");
+    expect(isLink(link)).toBe(true);
+    expect(readlinkSync(link)).toBe(skillDir(dir));
+    expect(readdirSync(join(dir, ".codex"))).toEqual([]);
     expect(r.out).toContain(`write: ${skillFile(dir)}`);
-    expect(r.out).toContain(`link: ${join(dir, ".claude", "skills", "move-to-paseo")} -> ${skillDir(dir)}`);
+    expect(r.out).toContain(`write: ${yamlFile(dir)}`);
+    expect(r.out).toContain(`link: ${link} -> ${skillDir(dir)}`);
     expect(r.questions).toEqual([]);
   });
 
-  test("Harness not present: no .codex directory is created", async () => {
-    const dir = home([".claude"]);
+  test("Harness not present: no .claude directory is created, the skill is still written", async () => {
+    const dir = home([]);
     const r = await run(["--yes"], dir);
     expect(r.status).toBe(0);
-    expect(existsSync(join(dir, ".codex"))).toBe(false);
-    expect(isLink(join(dir, ".claude", "skills", "move-to-paseo"))).toBe(true);
+    expect(existsSync(join(dir, ".claude"))).toBe(false);
+    expect(existsSync(skillFile(dir))).toBe(true);
+    expect(existsSync(yamlFile(dir))).toBe(true);
   });
 
-  test("CLAUDE_CONFIG_DIR and CODEX_HOME are honoured", async () => {
+  test("CLAUDE_CONFIG_DIR is honoured; CODEX_HOME gets nothing", async () => {
     const dir = home([]);
     const claude = tempDir("claude-cfg");
     const codex = tempDir("codex-cfg");
     const r = await run(["--yes"], dir, null, { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex });
     expect(r.status).toBe(0);
     expect(isLink(join(claude, "skills", "move-to-paseo"))).toBe(true);
-    expect(isLink(join(codex, "skills", "move-to-paseo"))).toBe(true);
+    expect(readdirSync(codex)).toEqual([]);
     expect(existsSync(join(dir, ".claude"))).toBe(false);
     expect(existsSync(join(dir, ".codex"))).toBe(false);
   });
@@ -110,6 +122,7 @@ describe("install-skill", () => {
     const dir = home([]);
     expect((await run(["--yes"], dir)).status).toBe(0);
     expect(readdirSync(dir)).toEqual([".agents"]);
+    expect(existsSync(yamlFile(dir))).toBe(true);
   });
 
   test("The listing and the question come before any change; yes installs, anything else changes nothing", async () => {
@@ -135,7 +148,7 @@ describe("install-skill", () => {
     expect(existsSync(join(dir, ".claude", "skills"))).toBe(false);
   });
 
-  test("Foreign skill of the same name: unchanged, reported, exit 1; links are not made to it", async () => {
+  test("Foreign skill of the same name: unchanged, reported, exit 1; no yaml or links are made", async () => {
     const dir = home();
     mkdirSync(skillDir(dir), { recursive: true });
     writeFileSync(skillFile(dir), "my own skill\n");
@@ -144,20 +157,32 @@ describe("install-skill", () => {
     expect(readFileSync(skillFile(dir), "utf8")).toBe("my own skill\n");
     expect(r.out).toContain(`skip: ${skillFile(dir)} exists and was not written by paseo-acp-bridge`);
     expect(existsSync(join(dir, ".claude", "skills"))).toBe(false);
+    expect(existsSync(yamlFile(dir))).toBe(false);
   });
 
-  test("A foreign file or link at a harness path is skipped while the rest proceeds", async () => {
+  test("A foreign openai.yaml is kept and reported, and does not make the exit status 1", async () => {
+    const dir = home();
+    mkdirSync(join(skillDir(dir), "agents"), { recursive: true });
+    writeFileSync(yamlFile(dir), "mine: true\n");
+    const r = await run(["--yes"], dir);
+    expect(r.status).toBe(0);
+    expect(readFileSync(yamlFile(dir), "utf8")).toBe("mine: true\n");
+    expect(r.out).toContain(`skip: ${yamlFile(dir)} exists and was not written by paseo-acp-bridge`);
+    expect(existsSync(skillFile(dir))).toBe(true);
+    const un = await run(["--uninstall", "--yes"], dir);
+    expect(un.status).toBe(0);
+    expect(readFileSync(yamlFile(dir), "utf8")).toBe("mine: true\n");
+    expect(existsSync(skillFile(dir))).toBe(false);
+  });
+
+  test("A foreign directory at the Claude Code path is skipped while the rest proceeds", async () => {
     const dir = home();
     const claude = join(dir, ".claude", "skills", "move-to-paseo");
     mkdirSync(claude, { recursive: true });
     writeFileSync(join(claude, "SKILL.md"), "theirs\n");
-    const other = tempDir("elsewhere");
-    mkdirSync(join(dir, ".codex", "skills"), { recursive: true });
-    symlinkSync(other, join(dir, ".codex", "skills", "move-to-paseo"), "dir");
     const r = await run(["--yes"], dir);
     expect(r.status).toBe(0);
     expect(readFileSync(join(claude, "SKILL.md"), "utf8")).toBe("theirs\n");
-    expect(readlinkSync(join(dir, ".codex", "skills", "move-to-paseo"))).toBe(other);
     expect(r.out).toContain(`skip: ${claude} exists and was not written by paseo-acp-bridge`);
     expect(existsSync(skillFile(dir))).toBe(true);
   });
@@ -178,11 +203,15 @@ describe("install-skill", () => {
   test("Upgrade: the bridge's own older file is rewritten and reported updated; a re-run is already current", async () => {
     const dir = home();
     mkdirSync(skillDir(dir), { recursive: true });
+    mkdirSync(join(skillDir(dir), "agents"), { recursive: true });
     writeFileSync(skillFile(dir), renderSkill("0.0.1"));
+    writeFileSync(yamlFile(dir), renderOpenaiYaml("0.0.1"));
     const r = await run(["--yes"], dir);
     expect(r.status).toBe(0);
     expect(r.out).toContain(`update: ${skillFile(dir)}`);
+    expect(r.out).toContain(`update: ${yamlFile(dir)}`);
     expect(readFileSync(skillFile(dir), "utf8")).toBe(renderSkill());
+    expect(readFileSync(yamlFile(dir), "utf8")).toBe(renderOpenaiYaml());
     const again = await run([], dir, null);
     expect(again.status).toBe(0);
     expect(again.out).toContain("already installed and current");
@@ -196,7 +225,7 @@ describe("install-skill", () => {
     expect(parsed.action).toBe("install");
     expect(parsed.applied).toBe(true);
     expect(parsed.exitStatus).toBe(0);
-    expect(parsed.actions.map((a: { kind: string }) => a.kind)).toEqual(["write", "link"]);
+    expect(parsed.actions.map((a: { kind: string }) => a.kind)).toEqual(["write", "write", "link"]);
   });
 
   test("an unknown argument is a usage error", async () => {
@@ -216,9 +245,24 @@ describe("install-skill --uninstall", () => {
     expect(existsSync(skillDir(dir))).toBe(false);
     expect(existsSync(join(dir, ".agents", "skills"))).toBe(true);
     expect(lstatSync(join(dir, ".claude", "skills", "move-to-paseo"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(lstatSync(join(dir, ".codex", "skills", "move-to-paseo"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(existsSync(join(dir, ".codex", "skills"))).toBe(true);
+    expect(existsSync(join(skillDir(dir), "agents"))).toBe(false);
     expect(readFileSync(join(dir, ".claude", "skills", "other", "SKILL.md"), "utf8")).toBe("other\n");
+  });
+
+  test("Uninstall removes a bridge-owned Codex link from a pre-release build, and leaves a foreign one", async () => {
+    const dir = home();
+    await run(["--yes"], dir);
+    mkdirSync(join(dir, ".codex", "skills"), { recursive: true });
+    const old = join(dir, ".codex", "skills", "move-to-paseo");
+    symlinkSync(skillDir(dir), old, "dir");
+    const r = await run(["--uninstall", "--yes"], dir);
+    expect(r.status).toBe(0);
+    expect(lstatSync(old, { throwIfNoEntry: false })).toBeUndefined();
+    await run(["--yes"], dir);
+    const other = tempDir("elsewhere");
+    symlinkSync(other, old, "dir");
+    expect((await run(["--uninstall", "--yes"], dir)).status).toBe(0);
+    expect(readlinkSync(old)).toBe(other);
   });
 
   test("asks its own question, and a foreign file or extra file in the directory stays", async () => {
@@ -231,6 +275,7 @@ describe("install-skill --uninstall", () => {
     expect(existsSync(skillFile(dir))).toBe(true);
     expect((await run(["--uninstall"], dir, "y")).status).toBe(0);
     expect(existsSync(skillFile(dir))).toBe(false);
+    expect(existsSync(yamlFile(dir))).toBe(false);
     expect(readFileSync(join(skillDir(dir), "notes.txt"), "utf8")).toBe("mine\n");
   });
 

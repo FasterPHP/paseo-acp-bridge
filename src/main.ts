@@ -58,7 +58,7 @@ import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] 
   to run after exiting it.
 
 install-skill [--yes] [--uninstall] [--json]
-  installs (or removes) the move-to-paseo skill for Claude Code and Codex; it lists what it will do and asks first.
+  installs (or removes) the move-to-paseo skill for Claude Code, Codex, OpenCode and Auggie; it lists what it will do and asks first.
 `;
 
 export function parseArgs(argv: readonly string[]): CliOptions {
