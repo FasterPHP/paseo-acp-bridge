@@ -259,16 +259,17 @@ describe("Provider from Paseo's configuration", () => {
   });
 
   test("Several candidates: one command per candidate, each under its label", async () => {
-    const home = paseoHomeWith({ claude: { enabled: true }, "claude-native": { extends: "claude", label: "Claude (host)", command: ["/opt/claude-native"] }, opencode: { enabled: true } });
+    const home = paseoHomeWith({ claude: { enabled: true }, "claude-local": { extends: "claude", label: "Claude (local)", command: ["/opt/claude-local"] }, opencode: { enabled: true } });
     const r = await current(["--provider", "claude"], claudeEnv(home));
     expect(r.out).toContain("  2. In a terminal, run one of these (Paseo here has several Claude Code providers):");
     expect(r.out).toContain("     [claude]\n     paseo-acp-bridge import abc --provider claude --cwd /tmp/w\n");
-    expect(r.out).toContain("     [Claude (host)]\n     paseo-acp-bridge import abc --provider claude-native --cwd /tmp/w\n");
+    expect(r.out).toContain("     [Claude (local)]\n     paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w\n");
+    expect(r.out).toContain("     [Claude (local)]\n     paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w\n     (or, from /tmp/w: paseo-acp-bridge import --latest --provider claude-local)\n");
     const json = JSON.parse((await current(["--provider", "claude", "--json"], claudeEnv(home))).out);
     expect(json.command).toBe("paseo-acp-bridge import abc --provider claude --cwd /tmp/w");
     expect(json.candidates).toEqual([
       { provider: "claude", command: "paseo-acp-bridge import abc --provider claude --cwd /tmp/w" },
-      { provider: "claude-native", label: "Claude (host)", command: "paseo-acp-bridge import abc --provider claude-native --cwd /tmp/w" },
+      { provider: "claude-local", label: "Claude (local)", command: "paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w" },
     ]);
   });
 

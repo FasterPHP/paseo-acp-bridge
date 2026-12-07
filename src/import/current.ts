@@ -62,8 +62,10 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
     if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidates[0]!.provider)})`);
   } else {
     lines.push(`  2. In a terminal, run one of these (Paseo here has several ${harness} providers):`);
-    for (const candidate of candidates) lines.push(`     ${labelOf(candidate)}`, `     ${commandFor(candidate)}`);
-    if (found.found) lines.push(`     (or, from ${dir}: paseo-acp-bridge import --latest --provider <one of the providers above>)`);
+    for (const candidate of candidates) {
+      lines.push(`     ${labelOf(candidate)}`, `     ${commandFor(candidate)}`);
+      if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidate.provider)})`);
+    }
   }
   if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
