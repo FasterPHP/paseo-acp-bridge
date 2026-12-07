@@ -220,7 +220,7 @@ Paseo may run a harness under another provider ID than its standard one: a provi
 
 #### Harnesses run in a container
 
-If a harness runs inside a container (a wrapper script, a development container), closing the terminal tab may leave the harness, and so the session, still open inside the container, and the bridge on the host cannot see it. Exit the harness itself (`/exit` or Ctrl+D) and wait for it to finish before importing. The bridge also reads the harness's files on the host where it runs, so the container's store must be the one the host sees (a bind mount of the harness's directory).
+If a harness runs inside a container (a wrapper script, a development container), closing the terminal tab may leave the harness, and so the session, still open inside the container, and the bridge on the host cannot see it. Exit the harness itself (`/exit` or Ctrl+D) and wait for it to finish before importing. The bridge reads the harness's own files (for `--latest` and the open-session check) where the bridge runs. When the harness keeps its sessions inside the container and the bridge runs on the host, `--latest` finds nothing there and the check cannot tell whether the session is open, so use the command `/move-to-paseo` prints, which names the session's ID and needs only the daemon; Paseo's provider must then see the same store as the harness (for example, Paseo runs that harness in the same container).
 
 #### Paseo's own `paseo-handoff` skill
 
