@@ -12,6 +12,7 @@ import { startBridge } from "./agent.ts";
 import { Daemon } from "./daemon.ts";
 import { processIo, runImportCommand } from "./import/command.ts";
 import { DebugLog } from "./log.ts";
+import { runInstallSkillCommand } from "./skill/install.ts";
 import { createSessionHandler } from "./session-handler.ts";
 import type { SessionHandler } from "./sessions.ts";
 import { secretsOf, selectTarget, TargetError, type Target } from "./target.ts";
@@ -35,6 +36,7 @@ export class UsageError extends Error {
 
 export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--workspaces all|folder] [--debug]
        paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
+       paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
 
@@ -52,6 +54,9 @@ An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP session
 
 import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
   brings a session of a provider's own store into Paseo (with the target options above).
+
+install-skill [--yes] [--uninstall] [--json]
+  installs (or removes) the move-to-paseo skill for Claude Code and Codex; it lists what it will do and asks first.
 `;
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -116,6 +121,9 @@ export async function main(options: MainOptions): Promise<number> {
   const env = options.env ?? process.env;
   if (options.argv[0] === "import" || (options.argv[0] === "--" && options.argv[1] === "import")) {
     return runImportCommand(options.argv.slice(options.argv[0] === "--" ? 2 : 1), processIo(), env);
+  }
+  if (options.argv[0] === "install-skill" || (options.argv[0] === "--" && options.argv[1] === "install-skill")) {
+    return runInstallSkillCommand(options.argv.slice(options.argv[0] === "--" ? 2 : 1), processIo(), env);
   }
   let cli: CliOptions;
   let target: Target;
