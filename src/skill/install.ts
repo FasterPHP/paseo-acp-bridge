@@ -1,11 +1,13 @@
 // The `install-skill` subcommand: `paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]`.
-// It writes the `move-to-paseo` skill once, as ~/.agents/skills/move-to-paseo/SKILL.md, and links
-// that directory into the skills directory of each supported harness whose configuration
-// directory exists. It lists every action, asks on its terminal (unless `--yes`), and never
+// It writes the `move-to-paseo` skill once, as ~/.agents/skills/move-to-paseo/SKILL.md (with
+// agents/openai.yaml beside it, Codex's user-only policy), and links that directory into Claude
+// Code's skills directory when its configuration directory exists (Codex, OpenCode and Auggie read
+// ~/.agents/skills themselves). It lists every action, asks on its terminal (unless `--yes`), and never
 // changes or removes a path it did not write: a file is the bridge's when it holds the marker, a
 // link when it points at the bridge's skill directory.
 //
-// Exit status: 0 done (or nothing to do), 1 the skill's own file was skipped, declined, or no
+// Exit status: 0 done (or nothing to do), 1 the skill's own SKILL.md was skipped (a skipped
+// openai.yaml or link does not change it), declined, or no
 // terminal and no `--yes`, 2 usage.
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,10 +16,10 @@ import { BRIDGE_VERSION } from "../version.ts";
 
 export const INSTALL_SKILL_USAGE = `Usage: paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]
 
-Installs the move-to-paseo skill: it writes ~/.agents/skills/move-to-paseo/SKILL.md and links that
-directory into the skills directory of Claude Code (CLAUDE_CONFIG_DIR, else ~/.claude) and Codex
-(CODEX_HOME, else ~/.codex) when their configuration directories exist. It lists what it will do
-and asks first. Files and links it did not write are never changed or removed.
+Installs the move-to-paseo skill: it writes ~/.agents/skills/move-to-paseo/SKILL.md (Codex, OpenCode
+and Auggie read that directory) and agents/openai.yaml beside it (Codex: only you can invoke it),
+and links the directory into Claude Code's skills directory (CLAUDE_CONFIG_DIR, else ~/.claude)
+when that configuration directory exists. It lists what it will do and asks first. Files and links it did not write are never changed or removed.
 
   --yes        do not ask for confirmation
   --uninstall  remove the skill and its links
@@ -26,11 +28,19 @@ and asks first. Files and links it did not write are never changed or removed.
 
 /** The marker that says the bridge wrote a skill file (the start of the comment in SKILL.md). */
 export const SKILL_MARKER = "<!-- Written by paseo-acp-bridge install-skill";
+/** The marker in agents/openai.yaml (a YAML comment). */
+export const YAML_MARKER = "# Written by paseo-acp-bridge install-skill";
 const SKILL_NAME = "move-to-paseo";
 
 /** The skill's text for this version of the bridge, with LF line endings only. */
 export function renderSkill(version: string = BRIDGE_VERSION): string {
   const template = readFileSync(new URL("./SKILL.md", import.meta.url), "utf8");
+  return template.replace(/\r\n?/g, "\n").replaceAll("{{version}}", version);
+}
+
+/** The Codex policy file for this version of the bridge, with LF line endings only. */
+export function renderOpenaiYaml(version: string = BRIDGE_VERSION): string {
+  const template = readFileSync(new URL("./openai.yaml", import.meta.url), "utf8");
   return template.replace(/\r\n?/g, "\n").replaceAll("{{version}}", version);
 }
 
@@ -44,8 +54,12 @@ interface HarnessTarget {
 
 export const HARNESS_TARGETS: readonly HarnessTarget[] = [
   { name: "Claude Code", configDir: (env, home) => nonEmpty(env.CLAUDE_CONFIG_DIR) ?? join(home, ".claude") },
-  { name: "Codex", configDir: (env, home) => nonEmpty(env.CODEX_HOME) ?? join(home, ".codex") },
 ];
+
+/** Where a pre-release bridge linked the skill for Codex; install leaves it, uninstall removes a bridge-owned one. */
+function legacyCodexLink(env: Env, home: string): string {
+  return join(nonEmpty(env.CODEX_HOME) ?? join(home, ".codex"), "skills", SKILL_NAME);
+}
 
 function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value === "" ? undefined : value;
@@ -135,6 +149,8 @@ const NOT_OURS = "exists and was not written by paseo-acp-bridge";
 export interface SkillPaths {
   readonly dir: string;
   readonly file: string;
+  readonly yaml: string;
+  readonly legacyLinks: readonly string[];
   readonly links: readonly { readonly harness: string; readonly path: string }[];
 }
 
@@ -145,22 +161,22 @@ export function skillPaths(env: Env): SkillPaths {
     const config = harness.configDir(env, home);
     return isDirectory(config) ? [{ harness: harness.name, path: join(config, "skills", SKILL_NAME) }] : [];
   });
-  return { dir, file: join(dir, "SKILL.md"), links };
+  return { dir, file: join(dir, "SKILL.md"), yaml: join(dir, "agents", "openai.yaml"), legacyLinks: [legacyCodexLink(env, home)], links };
 }
 
 /** Whether the file at `path` is a regular file holding the bridge's marker. */
-function isOurFile(path: string): boolean {
+function isOurFile(path: string, marker: string = SKILL_MARKER): boolean {
   const stat = lstatOrNull(path);
   if (stat === null || !stat.isFile()) return false;
   try {
-    return readFileSync(path, "utf8").includes(SKILL_MARKER);
+    return readFileSync(path, "utf8").includes(marker);
   } catch {
     return false;
   }
 }
 
 /** The actions an install would take, without changing anything. */
-export function planInstall(paths: SkillPaths, text: string): SkillAction[] {
+export function planInstall(paths: SkillPaths, text: string, yamlText: string = renderOpenaiYaml()): SkillAction[] {
   const actions: SkillAction[] = [];
   const dirStat = lstatOrNull(paths.dir);
   const fileStat = lstatOrNull(paths.file);
@@ -175,6 +191,20 @@ export function planInstall(paths: SkillPaths, text: string): SkillAction[] {
     mainOk = false;
   } else {
     actions.push({ kind: readFileSync(paths.file, "utf8") === text ? "current" : "update", path: paths.file, main: true });
+  }
+  const agentsDir = dirname(paths.yaml);
+  const agentsStat = lstatOrNull(agentsDir);
+  const yamlStat = lstatOrNull(paths.yaml);
+  if (!mainOk) {
+    actions.push({ kind: "skip", path: paths.yaml, reason: "not written because the skill's own file was not written by paseo-acp-bridge" });
+  } else if (agentsStat !== null && !agentsStat.isDirectory()) {
+    actions.push({ kind: "skip", path: agentsDir, reason: NOT_OURS });
+  } else if (yamlStat === null) {
+    actions.push({ kind: "write", path: paths.yaml });
+  } else if (!isOurFile(paths.yaml, YAML_MARKER)) {
+    actions.push({ kind: "skip", path: paths.yaml, reason: NOT_OURS });
+  } else {
+    actions.push({ kind: readFileSync(paths.yaml, "utf8") === yamlText ? "current" : "update", path: paths.yaml });
   }
   for (const link of paths.links) {
     if (!mainOk) {
@@ -193,9 +223,13 @@ export function planInstall(paths: SkillPaths, text: string): SkillAction[] {
 /** The actions an uninstall would take: only the bridge's own links and file, then the empty directory. */
 export function planUninstall(paths: SkillPaths): SkillAction[] {
   const actions: SkillAction[] = [];
-  for (const link of paths.links) {
-    if (lstatOrNull(link.path) === null) continue;
-    actions.push(linksTo(link.path, paths.dir) ? { kind: "remove", path: link.path, target: paths.dir } : { kind: "skip", path: link.path, reason: NOT_OURS });
+  const linkPaths = [...paths.links.map((l) => l.path), ...paths.legacyLinks.filter((p) => !paths.links.some((l) => l.path === p))];
+  for (const path of linkPaths) {
+    if (lstatOrNull(path) === null) continue;
+    actions.push(linksTo(path, paths.dir) ? { kind: "remove", path, target: paths.dir } : { kind: "skip", path, reason: NOT_OURS });
+  }
+  if (lstatOrNull(paths.yaml) !== null) {
+    actions.push(isOurFile(paths.yaml, YAML_MARKER) ? { kind: "remove", path: paths.yaml } : { kind: "skip", path: paths.yaml, reason: NOT_OURS });
   }
   if (lstatOrNull(paths.file) !== null) {
     actions.push(isOurFile(paths.file) ? { kind: "remove", path: paths.file, main: true } : { kind: "skip", path: paths.file, reason: NOT_OURS, main: true });
@@ -203,11 +237,11 @@ export function planUninstall(paths: SkillPaths): SkillAction[] {
   return actions;
 }
 
-function apply(actions: readonly SkillAction[], paths: SkillPaths, text: string, uninstall: boolean): void {
+function apply(actions: readonly SkillAction[], paths: SkillPaths, text: string, yamlText: string, uninstall: boolean): void {
   for (const action of actions) {
     if (action.kind === "write" || action.kind === "update") {
-      mkdirSync(paths.dir, { recursive: true });
-      writeFileSync(action.path, text, { mode: 0o644 });
+      mkdirSync(dirname(action.path), { recursive: true });
+      writeFileSync(action.path, action.path === paths.yaml ? yamlText : text, { mode: 0o644 });
     } else if (action.kind === "link") {
       mkdirSync(dirname(action.path), { recursive: true });
       symlinkSync(paths.dir, action.path, "dir");
@@ -215,8 +249,10 @@ function apply(actions: readonly SkillAction[], paths: SkillPaths, text: string,
       rmSync(action.path);
     }
   }
-  if (uninstall && actions.some((a) => a.kind === "remove" && a.main)) {
-    // The directory goes only when nothing else is in it; `skills` directories are never removed.
+  if (uninstall && actions.some((a) => a.kind === "remove" && (a.main === true || a.path === paths.yaml))) {
+    // The `agents` and skill directories go only when nothing else is in them; `skills` directories are never removed.
+    const agentsDir = dirname(paths.yaml);
+    if (lstatOrNull(agentsDir)?.isDirectory() === true && readdirSync(agentsDir).length === 0) rmdirSync(agentsDir);
     if (lstatOrNull(paths.dir)?.isDirectory() === true && readdirSync(paths.dir).length === 0) rmdirSync(paths.dir);
   }
 }
@@ -256,7 +292,8 @@ export async function runInstallSkillCommand(argv: readonly string[], io: SkillI
   }
   const paths = skillPaths(env);
   const text = renderSkill();
-  const actions = args.uninstall ? planUninstall(paths) : planInstall(paths, text);
+  const yamlText = renderOpenaiYaml();
+  const actions = args.uninstall ? planUninstall(paths) : planInstall(paths, text, yamlText);
   const pending = actions.some((a) => CHANGING.includes(a.kind));
   const mainSkipped = !args.uninstall && actions.some((a) => a.main === true && a.kind === "skip");
   const status = mainSkipped ? 1 : 0;
@@ -293,7 +330,7 @@ export async function runInstallSkillCommand(argv: readonly string[], io: SkillI
     }
   }
   try {
-    apply(actions, paths, text, args.uninstall);
+    apply(actions, paths, text, yamlText, args.uninstall);
   } catch (error) {
     io.stderr(`paseo-acp-bridge: ${error instanceof Error ? error.message : String(error)}\n`);
     return finish(false, 1);

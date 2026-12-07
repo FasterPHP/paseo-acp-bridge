@@ -63,7 +63,7 @@ beforeAll(async () => {
 describe("package", () => {
   test("Tarball contents: the launcher, the sources and the documents, and no tests, scripts or private paths", () => {
     expect(setupError).toBe("");
-    for (const wanted of ["bin/paseo-acp-bridge", "src/main.ts", "src/version.ts", "src/skill/SKILL.md", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "package.json"]) {
+    for (const wanted of ["bin/paseo-acp-bridge", "src/main.ts", "src/version.ts", "src/skill/SKILL.md", "src/skill/openai.yaml", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "package.json"]) {
       expect(files).toContain(wanted);
     }
     expect(files.filter((file) => file.startsWith("test/") || file.startsWith("scripts/") || file.startsWith(".") || file.startsWith("openspec"))).toEqual([]);
