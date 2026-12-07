@@ -49,6 +49,18 @@ export interface HandoverRow {
 
 const YES: Importable = { importable: true };
 
+/**
+ * The ACP adapter each harness runs under when Paseo reaches it through an `acp` provider of its
+ * own (so `--current` can find that provider in Paseo's configuration): the program a provider's
+ * command names. Kept beside the rows; keyed by the harness's standard Paseo provider ID.
+ */
+export const ACP_ADAPTERS: Readonly<Record<string, string>> = {
+  claude: "claude-agent-acp",
+  codex: "codex-acp",
+  auggie: "auggie",
+  opencode: "opencode",
+};
+
 function claudeCurrent(env: HandoverEnv, cwd: string): CurrentSession {
   const sessionId = env.CLAUDE_CODE_SESSION_ID;
   if (sessionId === undefined || sessionId === "") return { found: false, reason: "CLAUDE_CODE_SESSION_ID is not set" };

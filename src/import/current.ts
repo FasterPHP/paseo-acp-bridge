@@ -2,6 +2,7 @@
 // steps and never imports, never builds a `Daemon` and never touches the network: the session is
 // still open, so importing it now would fork it.
 import { shellWord } from "../daemon.ts";
+import { providerCandidates, type ProviderCandidate } from "./provider-config.ts";
 import { currentSessionOf, environmentMismatch, getHandoverRow, harnessName, importableOf, notImportableMessage, type HandoverEnv } from "./handover.ts";
 
 export interface CurrentOutcome {
@@ -20,7 +21,16 @@ function latestCommand(provider: string, cwd?: string): string {
   return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd])].map(shellWord).join(" ");
 }
 
-export function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean): CurrentOutcome {
+/** `[label]` heading a command when there are several candidates. */
+function labelOf(candidate: ProviderCandidate): string {
+  return `[${candidate.label ?? candidate.provider}]`;
+}
+
+/**
+ * @param paseoHome the Paseo home whose `config.json` names the provider IDs to use; absent for a
+ *   remote target, where the provider is used as given.
+ */
+export function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean, paseoHome?: string): CurrentOutcome {
   const importable = importableOf(provider);
   const found = currentSessionOf(provider, env, cwd);
   const sessionId = found.found ? found.sessionId : null;
@@ -30,17 +40,28 @@ export function describeCurrent(provider: string, env: HandoverEnv, cwd: string,
     const text = `${notImportableMessage(provider, importable.alternative)}\n`;
     return { stdout: json ? `${JSON.stringify({ provider, sessionId, cwd: dir, importable: false, command: null })}\n` : text, status: 0 };
   }
-  const command = found.found ? importCommand(provider, found.sessionId, found.cwd) : latestCommand(provider, cwd);
-  if (json) return { stdout: `${JSON.stringify({ provider, sessionId, cwd: dir, importable: true, command })}\n`, status: 0 };
+  const configured = paseoHome === undefined ? [] : providerCandidates(provider, paseoHome);
+  const candidates: ProviderCandidate[] = configured.length > 0 ? configured : [{ provider }];
+  const commandFor = (candidate: ProviderCandidate): string => (found.found ? importCommand(candidate.provider, found.sessionId, found.cwd) : latestCommand(candidate.provider, cwd));
+  const command = commandFor(candidates[0]!);
+  if (json) {
+    const list = configured.map((candidate) => ({ provider: candidate.provider, ...(candidate.label !== undefined ? { label: candidate.label } : {}), command: commandFor(candidate) }));
+    return { stdout: `${JSON.stringify({ provider, sessionId, cwd: dir, importable: true, command, ...(list.length > 0 ? { candidates: list } : {}) })}\n`, status: 0 };
+  }
   const lines: string[] = [];
   const mismatch = environmentMismatch(provider, env);
   if (mismatch !== undefined) lines.push(`This environment looks like ${mismatch.harness}, not ${harness}; using --provider ${provider}.`);
   if (!found.found) lines.push(`The bridge cannot find this session's ID for ${harness}.`);
-  lines.push(`To move this ${harness} session to Paseo:`, `  1. Exit ${harness}.`, "  2. In a terminal, run:", `     ${command}`);
-  if (found.found) {
-    lines.push(`     (or, from ${dir}: ${latestCommand(provider)})`);
-    if (found.note !== undefined) lines.push(`Note: ${found.note}.`);
+  lines.push(`To move this ${harness} session to Paseo:`, `  1. Exit ${harness}.`);
+  if (candidates.length === 1) {
+    lines.push("  2. In a terminal, run:", `     ${command}`);
+    if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidates[0]!.provider)})`);
+  } else {
+    lines.push(`  2. In a terminal, run one of these (Paseo here has several ${harness} providers):`);
+    for (const candidate of candidates) lines.push(`     ${labelOf(candidate)}`, `     ${commandFor(candidate)}`);
+    if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand("<provider>")} with the provider of one of these)`);
   }
+  if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
     "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",
     "Do not run the import before exiting: importing an open session forks it.",

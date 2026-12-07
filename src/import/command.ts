@@ -175,7 +175,16 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
   }
   // `--current` never connects: it returns here, before a target or a daemon exists.
   if (args.current) {
-    const outcome = describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json);
+    // Paseo's own configuration names the provider IDs to print; a remote target, or a home or
+    // host choice that cannot be resolved, gets the provider as given.
+    let paseoHome: string | undefined;
+    try {
+      const chosen = selectTarget({ ...(args.home !== undefined ? { home: args.home } : {}), ...(args.host !== undefined ? { host: args.host } : {}) }, env);
+      paseoHome = chosen.kind === "home" ? chosen.home : undefined;
+    } catch (error) {
+      if (!(error instanceof TargetError)) throw error;
+    }
+    const outcome = describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json, paseoHome);
     io.stdout(outcome.stdout);
     return outcome.status;
   }

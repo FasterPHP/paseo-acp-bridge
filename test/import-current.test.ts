@@ -234,3 +234,86 @@ describe("Providers Paseo cannot import", () => {
     });
   });
 });
+
+describe("Provider from Paseo's configuration", () => {
+  /** A Paseo home whose config.json holds `providers`. */
+  function paseoHomeWith(providers: Record<string, unknown>) {
+    const home = tempDir("paseo-config");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ agents: { providers } }));
+    return home;
+  }
+  const claudeEnv = (paseoHome: string) => ({ HOME: claudeHome("abc", "/tmp/w"), PASEO_HOME: paseoHome, CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_PID: "4242" });
+
+  test("Custom provider found: claude disabled and claude-acp running claude-agent-acp, so the command names claude-acp", async () => {
+    const home = paseoHomeWith({ claude: { enabled: false }, "claude-acp": { extends: "acp", label: "Claude (ACP)", command: ["ms", "exec", "web", "claude-agent-acp"] } });
+    const r = await current(["--provider", "claude"], claudeEnv(home));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("paseo-acp-bridge import abc --provider claude-acp --cwd /tmp/w");
+    expect(r.out).toContain("paseo-acp-bridge import --latest --provider claude-acp");
+    expect(r.out).not.toContain("--provider claude ");
+    expect(r.connects).toBe(0);
+  });
+
+  test("Several candidates: one command per candidate, each under its label", async () => {
+    const home = paseoHomeWith({ claude: { enabled: true }, "claude-native": { extends: "claude", label: "Claude (host)", command: ["/opt/claude-native"] }, opencode: { enabled: true } });
+    const r = await current(["--provider", "claude"], claudeEnv(home));
+    expect(r.out).toContain("  2. In a terminal, run one of these (Paseo here has several Claude Code providers):");
+    expect(r.out).toContain("     [claude]\n     paseo-acp-bridge import abc --provider claude --cwd /tmp/w\n");
+    expect(r.out).toContain("     [Claude (host)]\n     paseo-acp-bridge import abc --provider claude-native --cwd /tmp/w\n");
+    const json = JSON.parse((await current(["--provider", "claude", "--json"], claudeEnv(home))).out);
+    expect(json.command).toBe("paseo-acp-bridge import abc --provider claude --cwd /tmp/w");
+    expect(json.candidates).toEqual([
+      { provider: "claude", command: "paseo-acp-bridge import abc --provider claude --cwd /tmp/w" },
+      { provider: "claude-native", label: "Claude (host)", command: "paseo-acp-bridge import abc --provider claude-native --cwd /tmp/w" },
+    ]);
+  });
+
+  test("No configuration file, an unreadable one and an unrecognised one: the provider as given", async () => {
+    const empty = tempDir("paseo-empty");
+    const broken = tempDir("paseo-broken");
+    writeFileSync(join(broken, "config.json"), "{ not json");
+    const odd = tempDir("paseo-odd");
+    writeFileSync(join(odd, "config.json"), JSON.stringify({ agents: { providers: "nope" } }));
+    for (const home of [empty, broken, odd]) {
+      const r = await current(["--provider", "claude"], claudeEnv(home));
+      expect(r.out).toContain("paseo-acp-bridge import abc --provider claude --cwd /tmp/w");
+      expect(r.out).not.toContain("several");
+    }
+  });
+
+  test("a disabled built-in and no other candidate: the provider as given; an adapter named only as a word in a path matches, a lookalike does not", async () => {
+    const home = paseoHomeWith({ claude: { enabled: false }, a: { extends: "acp", command: ["claude-agent-acp-wrapper"] }, b: { extends: "acp", command: ["sh", "-c", "exec /x/claude-agent-acp --flag"] }, c: { extends: "acp", enabled: false, command: ["claude-agent-acp"] } });
+    const r = await current(["--provider", "claude"], claudeEnv(home));
+    expect(r.out).toContain("--provider b --cwd /tmp/w");
+    expect(r.out).not.toContain("--provider a ");
+    expect(r.out).not.toContain("--provider c ");
+  });
+
+  test("a remote target uses the provider as given, and the file is not read", async () => {
+    // The home's config would change the answer; --host and PASEO_HOST both mean a remote daemon.
+    const home = paseoHomeWith({ claude: { enabled: false }, "claude-acp": { extends: "acp", command: ["claude-agent-acp"] } });
+    const env = { HOME: claudeHome("abc", "/tmp/w"), CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_PID: "4242" };
+    const viaOption = await current(["--provider", "claude", "--host", "example.invalid:6767"], { ...env, PASEO_HOME: home });
+    expect(viaOption.out).toContain("--provider claude --cwd /tmp/w");
+    const viaEnv = await current(["--provider", "claude"], { ...env, PASEO_HOST: "example.invalid:6767" });
+    expect(viaEnv.out).toContain("--provider claude --cwd /tmp/w");
+    // --home chooses the home to read.
+    const viaHome = await current(["--provider", "claude", "--home", home], env);
+    expect(viaHome.out).toContain("--provider claude-acp --cwd /tmp/w");
+  });
+
+  test("the configuration file is read only through Paseo's home: a FIFO in place of a client's index is never touched, and a FIFO config.json is not opened for a remote target", async () => {
+    const home = tempDir("paseo-fifo");
+    expect(Bun.spawnSync(["mkfifo", join(home, "config.json")]).exitCode).toBe(0);
+    const script = `
+      import { runImportCommand } from ${JSON.stringify(join(root, "src/import/index.ts"))};
+      const out = [];
+      const io = { stdout: (t) => out.push(t), stderr: (t) => out.push(t), isTerminal: false, ask: async () => "", cwd: "/tmp/here" };
+      const code = await runImportCommand(["--current", "--provider", "claude", "--host", "example.invalid:6767"], io, { HOME: ${JSON.stringify(tempDir("home"))}, PASEO_HOME: ${JSON.stringify(home)} });
+      console.log(JSON.stringify({ code, out }));
+    `;
+    const run = Bun.spawnSync([process.execPath, "-e", script], { env: { PATH: process.env.PATH ?? "" }, timeout: 15_000 });
+    expect(run.exitCode).toBe(0);
+    expect((JSON.parse(run.stdout.toString()) as { code: number }).code).toBe(0);
+  });
+});
