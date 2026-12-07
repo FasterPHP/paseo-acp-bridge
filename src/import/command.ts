@@ -11,11 +11,12 @@ import { createInterface } from "node:readline";
 import { bridgeErrorCode } from "../errors.ts";
 import { Daemon, type DaemonOptions } from "../daemon.ts";
 import { DebugLog } from "../log.ts";
-import { secretsOf, selectTarget, TargetError, describeTarget } from "../target.ts";
+import { secretsOf, selectTarget, TargetError, describeTarget, type Target } from "../target.ts";
 import { BRIDGE_VERSION } from "../version.ts";
 import { ImportDeclined, importSession } from "./import.ts";
 import type { OpenCheck } from "./check.ts";
 import { canListSessions, describeCurrent } from "./current.ts";
+import { providerCandidates } from "./provider-config.ts";
 import { importableOf, notImportableMessage } from "./handover.ts";
 
 export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
@@ -157,6 +158,19 @@ export function importQuestion(sessionId: string, provider: string, check: Exclu
   return `${note}Import session ${sessionId} into Paseo from ${provider}? Paseo will reopen it; nothing else should be using it. [y/N] `;
 }
 
+/**
+ * When the daemon refused the provider (`Unknown provider ...` or `Provider ... is disabled`, whose
+ * text already names what it has), the providers Paseo's own configuration offers for the harness,
+ * as a hint to append. Empty for any other failure, a remote target, or no other candidate.
+ */
+export function providerHint(provider: string, target: Target, error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (target.kind !== "home" || !/Unknown provider|Provider '[^']*' is disabled/.test(reason)) return "";
+  const others = providerCandidates(provider, target.home).map((candidate) => candidate.provider).filter((id) => id !== provider);
+  if (others.length === 0) return "";
+  return others.length === 1 ? `. Pass --provider ${others[0]}.` : `. Pass --provider with one of: ${others.join(", ")}.`;
+}
+
 /** Runs the command; resolves with the exit status. */
 export async function runImportCommand(argv: readonly string[], io: ImportCommandIo, env: Record<string, string | undefined> = process.env, daemonOptions: Partial<DaemonOptions> = {}): Promise<number> {
   let args: ImportArgs;
@@ -241,7 +255,7 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
       io.stderr("paseo-acp-bridge: Not imported\n");
       return 1;
     }
-    const text = error instanceof Error ? error.message : String(error);
+    const text = (error instanceof Error ? error.message : String(error)) + providerHint(args.provider, target, error);
     io.stderr(`paseo-acp-bridge: ${text}\n`);
     if (bridgeErrorCode(error) === undefined) log.log("import failed unexpectedly", { error: text });
     return 1;

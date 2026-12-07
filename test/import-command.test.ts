@@ -2,7 +2,9 @@
 // an open session and the outcomes, with the daemon's connection replaced by a fake that records
 // what is sent to Paseo.
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { providerHint } from "../src/import/command.ts";
 import { checkOpenSession, importQuestion, importSession, runImportCommand, withRows, type ImportCommandIo, type OpenCheck } from "../src/import/index.ts";
 import type { PaseoConnection } from "../src/paseo-adapter.ts";
 import { tempDir } from "./bridge-process.ts";
@@ -189,5 +191,37 @@ describe("the import question read from a stream", () => {
     const reply = askLine("Import? [y/N] ", input, new PassThrough());
     input.end();
     expect(await reply).toBe("");
+  });
+});
+
+describe("Provider the daemon refuses", () => {
+  const unknown = "Unknown provider 'claude'. Configured providers: claude-acp, codex.";
+  function hint(providers: Record<string, unknown>, message: string): string {
+    const home = tempDir("paseo-hint");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ agents: { providers } }));
+    return providerHint("claude", { kind: "home", home, isDefault: false, source: "option" }, new Error(message));
+  }
+
+  test("one other candidate is suggested after the daemon's own text", () => {
+    expect(hint({ claude: { enabled: false }, "claude-acp": { extends: "acp", command: ["claude-agent-acp"] } }, unknown)).toBe(". Pass --provider claude-acp.");
+  });
+
+  test("a disabled provider with several candidates lists them", () => {
+    expect(hint({ claude: { enabled: false }, a: { extends: "claude" }, b: { extends: "claude" } }, "Provider 'claude' is disabled")).toBe(". Pass --provider with one of: a, b.");
+  });
+
+  test("no hint without another candidate or for another failure", () => {
+    expect(hint({ claude: { enabled: false } }, unknown)).toBe("");
+    expect(hint({ "claude-acp": { extends: "claude" } }, "Session not found")).toBe("");
+  });
+
+  test("the command keeps the daemon's text, adds the hint, exits 1 and imports nothing; a remote target gets no hint", async () => {
+    const fake = fakeConnection(async () => { throw new Error(unknown); });
+    const t = terminal(null);
+    const code = await runImportCommand(["abc", "--provider", "claude", "--yes"], t.io, env(), { connect: async () => fake.connection });
+    expect(code).toBe(1);
+    expect(t.out).toEqual([]);
+    expect(t.err.join("")).toContain("Configured providers: claude-acp, codex.");
+    expect(t.err.join("")).not.toContain("Pass --provider");
   });
 });

@@ -117,6 +117,17 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     expect(await agentsOf(sessions.B!)).toBe(1);
   }, 60_000);
 
+  test("Provider the daemon does not have: nothing is imported, the daemon's message names fake and fake2, exit 1", async () => {
+    const run = Bun.spawnSync([process.execPath, BRIDGE_MAIN, "import", "abc", "--provider", "nonesuch", "--cwd", project, "--yes"], { env: daemon.env(), timeout: 60_000 });
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout.toString()).toBe("");
+    const message = run.stderr.toString();
+    expect(message).toContain("Unknown provider 'nonesuch'");
+    expect(message).toContain("fake");
+    expect(message).toContain("fake2");
+    expect(await agentsOf("abc")).toBe(0);
+  }, 60_000);
+
   test("Declined and No terminal import nothing against the daemon", async () => {
     const declined = commandIo("no");
     expect(await runImportCommand([sessions.C!, "--provider", "fake", "--cwd", project], declined.io, daemon.env())).toBe(1);
