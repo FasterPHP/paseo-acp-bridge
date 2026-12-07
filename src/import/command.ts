@@ -15,9 +15,11 @@ import { secretsOf, selectTarget, TargetError, describeTarget, type Target } fro
 import { BRIDGE_VERSION } from "../version.ts";
 import { ImportDeclined, importSession } from "./import.ts";
 import type { OpenCheck } from "./check.ts";
-import { canListSessions, describeCurrent } from "./current.ts";
+import { describeCurrent } from "./current.ts";
 import { providerCandidates } from "./provider-config.ts";
-import { importableOf, notImportableMessage } from "./handover.ts";
+import { getHandoverRow, harnessName, importableOf, notImportableMessage, rowProviderFor, type LatestSession } from "./handover.ts";
+import { printable } from "./stores.ts";
+import { checkOpenSession } from "./check.ts";
 
 export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
 
@@ -153,9 +155,22 @@ export function askLine(question: string, input: NodeJS.ReadableStream, output: 
   });
 }
 
-export function importQuestion(sessionId: string, provider: string, check: Exclude<OpenCheck, { state: "open" }>): string {
+/** `HH:MM` for today, else `YYYY-MM-DD HH:MM`, local time. */
+export function formatTime(ms: number, now: number = Date.now()): string {
+  const d = new Date(ms);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return d.toDateString() === new Date(now).toDateString() ? clock : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${clock}`;
+}
+
+/** What `--latest` says about the session it picked: when it was last active and the start of its first prompt, as printable text. */
+export function latestDetail(session: { modified: number; excerpt?: string }): string {
+  return `last active ${formatTime(session.modified)}${session.excerpt !== undefined && session.excerpt !== "" ? `, "${session.excerpt}"` : ""}`;
+}
+
+export function importQuestion(sessionId: string, provider: string, check: Exclude<OpenCheck, { state: "open" }>, detail?: string): string {
   const note = check.state === "unknown" ? `Note: ${check.reason}\n` : "";
-  return `${note}Import session ${sessionId} into Paseo from ${provider}? Paseo will reopen it; nothing else should be using it. [y/N] `;
+  return `${note}Import session ${sessionId}${detail !== undefined ? ` (${detail})` : ""} into Paseo from ${provider}? Paseo will reopen it; nothing else should be using it. [y/N] `;
 }
 
 /**
@@ -198,21 +213,9 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
     } catch (error) {
       if (!(error instanceof TargetError)) throw error;
     }
-    const outcome = describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json, paseoHome);
+    const outcome = await describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json, paseoHome);
     io.stdout(outcome.stdout);
     return outcome.status;
-  }
-  const importable = importableOf(args.provider);
-  if (!importable.importable) {
-    io.stderr(`paseo-acp-bridge: ${notImportableMessage(args.provider, importable.alternative)}\n`);
-    return 1;
-  }
-  if (args.latest) {
-    // Seam for listing: a provider whose row has a `latest` part (`canListSessions`) will have its
-    // newest session that is not open picked here, and `args.sessionId` set to it, before the
-    // question below. No row lists sessions yet, so every provider is refused.
-    io.stderr(`paseo-acp-bridge: The bridge cannot list ${args.provider} sessions${canListSessions(args.provider) ? " yet" : ""}; pass the session's ID instead\n`);
-    return 1;
   }
   let target;
   try {
@@ -224,31 +227,81 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
     }
     throw error;
   }
+  // A custom provider (`claude-acp`) is read through its harness's rows, for a local target only.
+  const paseoHome = target.kind === "home" ? target.home : undefined;
+  const rows = rowProviderFor(args.provider, paseoHome);
+  const importable = importableOf(rows);
+  if (!importable.importable) {
+    io.stderr(`paseo-acp-bridge: ${notImportableMessage(rows, importable.alternative)}\n`);
+    return 1;
+  }
+  let sessionId = args.sessionId;
+  let importCwd = args.cwd ?? io.cwd;
+  let detail: string | undefined;
+  if (args.latest) {
+    const row = getHandoverRow(rows);
+    if (row?.latest === undefined) {
+      io.stderr(`paseo-acp-bridge: The bridge cannot list ${harnessName(rows)} sessions; pass the session's ID instead\n`);
+      return 1;
+    }
+    const dir = row.workspaceRoot?.(importCwd) ?? importCwd;
+    let sessions: LatestSession[];
+    try {
+      sessions = [...(await row.latest(dir, env))].sort((a, b) => b.modified - a.modified);
+    } catch (error) {
+      io.stderr(`paseo-acp-bridge: The bridge cannot list ${harnessName(rows)} sessions (${printable(error instanceof Error ? error.message : String(error), 200)}); pass the session's ID instead\n`);
+      return 1;
+    }
+    let picked: LatestSession | undefined;
+    for (const session of sessions) {
+      // An ID is used in a command and a question: only plain ones are candidates.
+      if (!/^[A-Za-z0-9._-]+$/.test(session.id)) continue;
+      const state = await checkOpenSession(args.provider, session.id, { env, ...(paseoHome !== undefined ? { paseoHome } : {}) });
+      if (state.state !== "open") {
+        picked = session;
+        break;
+      }
+    }
+    if (picked === undefined) {
+      io.stderr(`paseo-acp-bridge: No ${args.provider} session for ${dir} that is not open; pass its ID instead\n`);
+      return 1;
+    }
+    let excerpt: string | undefined;
+    try {
+      const raw = typeof picked.firstPrompt === "function" ? picked.firstPrompt() : picked.firstPrompt;
+      excerpt = raw === undefined ? undefined : printable(raw, 60);
+    } catch {
+      excerpt = undefined;
+    }
+    sessionId = picked.id;
+    importCwd = dir;
+    detail = latestDetail({ modified: picked.modified, ...(excerpt !== undefined ? { excerpt } : {}) });
+  }
   const debug = args.debug || env.PASEO_ACP_BRIDGE_DEBUG === "1";
   const log = new DebugLog(debug, () => secretsOf(target, env));
   const daemon = new Daemon({ target, env, log, appVersion: BRIDGE_VERSION, ...daemonOptions });
   // No terminal and no --yes: refuse before touching the daemon.
   if (!args.yes && !io.isTerminal) {
-    io.stderr(`paseo-acp-bridge: Cannot ask for confirmation because the input is not a terminal; run the command in a terminal, or add \`--yes\` to import session ${args.sessionId} without asking\n`);
+    io.stderr(`paseo-acp-bridge: Cannot ask for confirmation because the input is not a terminal; run the command in a terminal, or add \`--yes\` to import session ${sessionId} without asking\n`);
     return 1;
   }
   try {
     const connection = await daemon.require();
     const result = await importSession(
       connection,
-      { provider: args.provider, sessionId: args.sessionId, cwd: args.cwd ?? io.cwd },
+      { provider: args.provider, sessionId, cwd: importCwd },
       {
         target: describeTarget(target),
-        context: { env },
+        context: { env, ...(paseoHome !== undefined ? { paseoHome } : {}) },
         confirm: args.yes
           ? undefined
           : async (check) => {
-              const answer = (await io.ask(importQuestion(args.sessionId, args.provider, check))).trim().toLowerCase();
+              const answer = (await io.ask(importQuestion(sessionId, args.provider, check, detail))).trim().toLowerCase();
               return answer === "y" || answer === "yes";
             },
       },
     );
-    io.stdout(args.json ? `${JSON.stringify({ sessionId: result.sessionId, check: result.check })}\n` : `Imported session ${args.sessionId} from ${args.provider} as Paseo agent ${result.sessionId}\n`);
+    io.stdout(args.json ? `${JSON.stringify({ sessionId: result.sessionId, check: result.check })}\n` : `Imported session ${sessionId} from ${args.provider} as Paseo agent ${result.sessionId}\n`);
     return 0;
   } catch (error) {
     if (error instanceof ImportDeclined) {

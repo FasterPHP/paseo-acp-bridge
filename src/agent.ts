@@ -150,7 +150,7 @@ export function startBridge(options: BridgeOptions): Bridge {
           throw RequestError.invalidParams(undefined, "`_paseo/import` needs provider, sessionId and cwd, all strings");
         }
         // Confirming the import is the caller's duty: the method never asks.
-        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target) })) }));
+        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
       }
       throw RequestError.methodNotFound(method);
     },

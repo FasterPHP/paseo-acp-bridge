@@ -1,6 +1,10 @@
 // `import --current`, the handover table, and the refusal of providers Paseo cannot import.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { defaultDeps as claudeDefaultDeps } from "../src/import/claude.ts";
 import { join, resolve } from "node:path";
 import { importSession, runImportCommand, withHandoverRows, type HandoverRow, type ImportCommandIo } from "../src/import/index.ts";
 import type { PaseoConnection } from "../src/paseo-adapter.ts";
@@ -315,5 +319,121 @@ describe("Provider from Paseo's configuration", () => {
     const run = Bun.spawnSync([process.execPath, "-e", script], { env: { PATH: process.env.PATH ?? "" }, timeout: 15_000 });
     expect(run.exitCode).toBe(0);
     expect((JSON.parse(run.stdout.toString()) as { code: number }).code).toBe(0);
+  });
+});
+
+describe("Handover rows per harness", () => {
+  const sqliteFile = (path: string, statements: string[]) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    const db = new Database(path);
+    for (const sql of statements) db.run(sql);
+    db.close();
+  };
+
+  test("Codex session: the thread ID, the directory from threads.cwd", async () => {
+    const codexHome = tempDir("codex");
+    sqliteFile(join(codexHome, "state_5.sqlite"), ["CREATE TABLE threads (id TEXT, cwd TEXT)", "INSERT INTO threads VALUES ('t1', '/tmp/codexdir')"]);
+    const r = await current(["--provider", "codex"], { HOME: tempDir("home"), PASEO_HOME: deadPaseoHome(), CODEX_THREAD_ID: "t1", CODEX_HOME: codexHome });
+    expect(r.out).toContain("paseo-acp-bridge import t1 --provider codex --cwd /tmp/codexdir");
+    expect(r.out).not.toContain("may differ");
+    expect(r.connects).toBe(0);
+  });
+
+  test("Codex session without a store: the process's directory, with a note that it may differ", async () => {
+    const r = await current(["--provider", "codex"], { HOME: tempDir("home"), CODEX_THREAD_ID: "t1" }, "/tmp/proc");
+    expect(r.out).toContain("paseo-acp-bridge import t1 --provider codex --cwd /tmp/proc");
+    expect(r.out).toContain("may differ");
+  });
+
+  test("Codex store that is not recognised: the same fallback, no crash", async () => {
+    const codexHome = tempDir("codex");
+    sqliteFile(join(codexHome, "state_5.sqlite"), ["CREATE TABLE other (x TEXT)"]);
+    const r = await current(["--provider", "codex"], { HOME: tempDir("home"), CODEX_THREAD_ID: "t1", CODEX_HOME: codexHome }, "/tmp/proc");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("--cwd /tmp/proc");
+  });
+
+  test("OpenCode session: the ID, the directory from session_v2 under XDG_DATA_HOME", async () => {
+    const data = tempDir("data");
+    sqliteFile(join(data, "opencode", "opencode.db"), ["CREATE TABLE session_v2 (id TEXT, directory TEXT)", "INSERT INTO session_v2 VALUES ('ses_1', '/tmp/ocdir')"]);
+    const r = await current(["--provider", "opencode"], { HOME: tempDir("home"), XDG_DATA_HOME: data, OPENCODE_SESSION_ID: "ses_1" });
+    expect(r.out).toContain("paseo-acp-bridge import ses_1 --provider opencode --cwd /tmp/ocdir");
+  });
+
+  test("OpenCode session without a store: the ID and the process's directory", async () => {
+    const r = await current(["--provider", "opencode"], { HOME: tempDir("home"), OPENCODE_SESSION_ID: "ses_1" }, "/tmp/proc");
+    expect(r.out).toContain("paseo-acp-bridge import ses_1 --provider opencode --cwd /tmp/proc");
+  });
+
+  test("Auggie in a git repository: the step is --latest with --cwd the git root", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "mtp-repo-"));
+    mkdirSync(join(repo, ".git"));
+    mkdirSync(join(repo, "sub"));
+    const r = await current(["--provider", "auggie"], { HOME: tempDir("home"), PI_CODING_AGENT: "true" }, join(repo, "sub"));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`paseo-acp-bridge import --latest --provider auggie --cwd ${repo}`);
+    expect(r.out).not.toContain("looks like");
+    expect(JSON.parse((await current(["--provider", "auggie", "--json"], { HOME: tempDir("home") }, join(repo, "sub"))).out)).toMatchObject({ sessionId: null, cwd: repo });
+  });
+
+  test("Auggie outside a repository: its own directory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mtp-nogit-"));
+    const r = await current(["--provider", "auggie"], { HOME: tempDir("home") }, dir);
+    expect(r.out).toContain(`--latest --provider auggie --cwd ${dir}`);
+  });
+
+  test("the environment cross-check knows Codex and OpenCode", async () => {
+    expect((await current(["--provider", "claude"], { HOME: tempDir("home"), CODEX_THREAD_ID: "t" })).out.split("\n")[0]).toContain("looks like Codex");
+    expect((await current(["--provider", "codex"], { HOME: tempDir("home"), OPENCODE_SESSION_ID: "s" })).out.split("\n")[0]).toContain("looks like OpenCode");
+    expect((await current(["--provider", "codex"], { HOME: tempDir("home"), CODEX_THREAD_ID: "t" })).out).not.toContain("looks like");
+  });
+});
+
+describe("Custom providers use their harness's rows", () => {
+  test("--current for claude-acp reads Claude Code's row and prints the custom provider", async () => {
+    const paseo = tempDir("paseo-config");
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { "claude-acp": { extends: "acp", command: ["claude-agent-acp"] } } } }));
+    const r = await current(["--provider", "claude-acp"], { HOME: claudeHome("abc", "/tmp/w"), PASEO_HOME: paseo, CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_PID: "4242" });
+    expect(r.out).toContain("paseo-acp-bridge import abc --provider claude-acp --cwd /tmp/w");
+    expect(r.out).not.toContain("cannot find");
+  });
+
+  test.skipIf(process.platform !== "linux")("claude-acp checked as Claude: an open session file refuses the import before anything is imported", async () => {
+    const home = tempDir("home");
+    const paseo = tempDir("paseo-config");
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { "claude-acp": { extends: "acp", command: ["claude-agent-acp"] } } } }));
+    const child = spawn("sleep", ["60"], { stdio: "ignore" });
+    try {
+      mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+      writeFileSync(join(home, ".claude", "sessions", `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: "abc", cwd: "/tmp/w", procStart: await claudeDefaultDeps().startTime(child.pid!), pidDomain: claudeDefaultDeps().domain() ?? "linux" }));
+      let imported = 0;
+      const connection = { importAgent: async () => (imported++, { id: "x" }) } as unknown as PaseoConnection;
+      const context = { env: { HOME: home }, paseoHome: paseo };
+      await expect(importSession(connection, { provider: "claude-acp", sessionId: "abc", cwd: "/tmp/w" }, { target: "scratch", context })).rejects.toThrow("is open in Claude Code");
+      expect(imported).toBe(0);
+      // Without the configuration the provider has no row: the check cannot tell, and the import goes ahead.
+      await importSession(connection, { provider: "claude-acp", sessionId: "abc", cwd: "/tmp/w" }, { target: "scratch", context: { env: { HOME: home } } });
+      expect(imported).toBe(1);
+    } finally {
+      child.kill();
+    }
+  });
+});
+
+describe("Already in Paseo hint", () => {
+  test("PASEO_AGENT_ID set: one line saying so, then the usual steps; never a refusal", async () => {
+    const env = { HOME: claudeHome("abc", "/tmp/w"), PASEO_HOME: deadPaseoHome(), CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_PID: "4242", PASEO_AGENT_ID: "agent-1" };
+    const r = await current(["--provider", "claude"], env);
+    expect(r.code).toBe(0);
+    const lines = r.out.split("\n");
+    expect(lines[0]).toContain("may already be one Paseo runs");
+    expect(lines[1]).toBe("To move this Claude Code session to Paseo:");
+    expect(r.out).toContain("paseo-acp-bridge import abc --provider claude --cwd /tmp/w");
+    expect(JSON.parse((await current(["--provider", "claude", "--json"], env)).out)).toMatchObject({ alreadyInPaseo: true });
+  });
+
+  test("not set: no such line", async () => {
+    const r = await current(["--provider", "claude"], { HOME: claudeHome("abc", "/tmp/w"), CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_PID: "4242" });
+    expect(r.out).not.toContain("Paseo runs");
   });
 });

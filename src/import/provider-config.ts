@@ -65,3 +65,33 @@ export function providerCandidates(provider: string, paseoHome: string): Provide
   }
   return candidatesIn(config, provider);
 }
+
+/**
+ * The harness a custom provider of Paseo's configuration runs, as the key of the check and handover
+ * rows: the provider's `extends` (followed through other providers) when it names a harness, else
+ * the harness whose ACP adapter an `acp` provider's command names. Undefined for a provider the
+ * file does not define or one that runs no known harness. Local home only.
+ */
+export function harnessOf(provider: string, paseoHome: string): string | undefined {
+  let config: unknown;
+  try {
+    config = JSON.parse(readFileSync(join(paseoHome, "config.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(config) || !isRecord(config.agents) || !isRecord(config.agents.providers)) return undefined;
+  const entries = config.agents.providers as Record<string, unknown>;
+  let id = provider;
+  for (let hops = 0; hops < 8; hops++) {
+    const raw = Object.hasOwn(entries, id) ? entries[id] : undefined;
+    if (!isRecord(raw)) return undefined;
+    const entry = raw as ProviderEntry;
+    if (typeof entry.extends !== "string") return undefined;
+    if (Object.hasOwn(ACP_ADAPTERS, entry.extends)) return entry.extends;
+    if (entry.extends === "acp") {
+      return Object.keys(ACP_ADAPTERS).find((harness) => commandNames(entry.command, ACP_ADAPTERS[harness]!));
+    }
+    id = entry.extends;
+  }
+  return undefined;
+}
