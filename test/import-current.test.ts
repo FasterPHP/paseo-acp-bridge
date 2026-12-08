@@ -258,19 +258,41 @@ describe("Provider from Paseo's configuration", () => {
     expect(r.connects).toBe(0);
   });
 
-  test("Several candidates: one command per candidate, each under its label", async () => {
-    const home = paseoHomeWith({ claude: { enabled: true }, "claude-local": { extends: "claude", label: "Claude (local)", command: ["/opt/claude-local"] }, opencode: { enabled: true } });
+  test("Several candidates: custom providers first in file order, the built-in last, each under its label", async () => {
+    const home = paseoHomeWith({ "claude-local": { extends: "claude", label: "Claude (local)", command: ["/opt/claude-local"] }, "claude-plain": { extends: "claude" }, opencode: { enabled: true } });
     const r = await current(["--provider", "claude"], claudeEnv(home));
-    expect(r.out).toContain("  2. In a terminal, run one of these (Paseo here has several Claude Code providers):");
-    expect(r.out).toContain("     [claude]\n     paseo-acp-bridge import abc --provider claude --cwd /tmp/w\n");
-    expect(r.out).toContain("     [Claude (local)]\n     paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w\n");
-    expect(r.out).toContain("     [Claude (local)]\n     paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w\n     (or, from /tmp/w: paseo-acp-bridge import --latest --provider claude-local)\n");
+    const cmd = (p: string) => `paseo-acp-bridge import abc --provider ${p} --cwd /tmp/w`;
+    const latest = (p: string) => `(or, from /tmp/w: paseo-acp-bridge import --latest --provider ${p})`;
+    expect(r.out).toContain(
+      [
+        "  2. In a terminal, run one of these (Paseo here has several Claude Code providers):",
+        "     [claude-local: Claude (local)]",
+        `     ${cmd("claude-local")}`,
+        `     ${latest("claude-local")}`,
+        "     [claude-plain]",
+        `     ${cmd("claude-plain")}`,
+        `     ${latest("claude-plain")}`,
+        "     [claude: built in, if installed where Paseo runs]",
+        `     ${cmd("claude")}`,
+        `     ${latest("claude")}`,
+        "",
+      ].join("\n"),
+    );
     const json = JSON.parse((await current(["--provider", "claude", "--json"], claudeEnv(home))).out);
-    expect(json.command).toBe("paseo-acp-bridge import abc --provider claude --cwd /tmp/w");
+    expect(json.command).toBe(cmd("claude-local"));
     expect(json.candidates).toEqual([
-      { provider: "claude", command: "paseo-acp-bridge import abc --provider claude --cwd /tmp/w" },
-      { provider: "claude-local", label: "Claude (local)", command: "paseo-acp-bridge import abc --provider claude-local --cwd /tmp/w" },
+      { provider: "claude-local", label: "claude-local: Claude (local)", command: cmd("claude-local") },
+      { provider: "claude-plain", label: "claude-plain", command: cmd("claude-plain") },
+      { provider: "claude", label: "claude: built in, if installed where Paseo runs", command: cmd("claude") },
     ]);
+  });
+
+  test("A built-in the configuration names and does not disable is labelled built in, and still comes last", async () => {
+    const home = paseoHomeWith({ claude: { enabled: true, label: "Mine" }, "claude-local": { extends: "claude", label: "Claude (local)", command: ["/opt/claude-local"] } });
+    const r = await current(["--provider", "claude"], claudeEnv(home));
+    expect(r.out.indexOf("[claude-local: Claude (local)]")).toBeGreaterThan(-1);
+    expect(r.out.indexOf("[claude: built in]")).toBeGreaterThan(r.out.indexOf("[claude-local: Claude (local)]"));
+    expect(r.out).not.toContain("if installed where Paseo runs");
   });
 
   test("No configuration file, an unreadable one and an unrecognised one: the provider as given", async () => {

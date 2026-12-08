@@ -21,9 +21,12 @@
 // - A file that cannot be read as a session (bad JSON, no string `sessionId`) or lacks a field, and
 //   is not this session's, is ignored; but when no file in the directory is recognised and some
 //   are not, the format has probably changed and the result is `unknown`.
+// - Where the session's own files are not on this machine (no `<configDir>/projects/*/<id>.jsonl`
+//   transcript: Claude Code runs in a container or another machine) a `not_open` answer would
+//   mean nothing, so it is `unknown`, naming the directory. `open` is unchanged.
 // - Several files for one session: `open` wins over `unknown`, which wins over `not_open`.
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { CheckContext, CheckRow, OpenCheck } from "./check.ts";
@@ -106,7 +109,31 @@ export function claudeConfigDir(env: CheckContext["env"]): string {
   return configured !== undefined && configured !== "" ? configured : join(env.HOME ?? homedir(), ".claude");
 }
 
+/** Whether the session's transcript is in the local store (a `.jsonl` named by its ID in a project directory under `<configDir>/projects`). */
+function hasLocalTranscript(configDir: string, sessionId: string): boolean {
+  if (sessionId === "" || /[\\/]/.test(sessionId)) return false;
+  try {
+    return readdirSync(join(configDir, "projects")).some((project) => existsSync(join(configDir, "projects", project, `${sessionId}.jsonl`)));
+  } catch {
+    return false;
+  }
+}
+
 export function makeClaudeRow(deps: ClaudeRowDeps = defaultDeps()): CheckRow {
+  const inner = makeSessionFilesRow(deps);
+  return async (sessionId, context) => {
+    const result = await inner(sessionId, context);
+    if (result.state !== "not_open") return result;
+    const configDir = claudeConfigDir(context.env);
+    if (hasLocalTranscript(configDir, sessionId)) return result;
+    return {
+      state: "unknown",
+      reason: `This session's files are not on this machine (no transcript under ${join(configDir, "projects")}), so the bridge cannot tell whether Claude Code still has it open; make sure it has ended.`,
+    };
+  };
+}
+
+function makeSessionFilesRow(deps: ClaudeRowDeps): CheckRow {
   return async (sessionId, context) => {
     const dir = join(claudeConfigDir(context.env), "sessions");
     let names: string[];

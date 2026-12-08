@@ -4,7 +4,9 @@
 // exit removes the file; a killed process leaves it behind with no lock held (the kernel releases
 // a `flock` with its process), and the next Codex start sweeps it.
 //
-// - No file: `not_open`. A file nobody holds: `not_open` (stale).
+// - No file: `not_open` when the thread is in this machine's Codex store (`state_5.sqlite`), else
+//   `unknown`: a thread whose files are elsewhere (Codex in a container) says nothing here.
+//   (No file and a thread that is here:) `not_open`. A file nobody holds: `not_open` (stale).
 // - A held file: `open` with the holder's pid and working directory. The holder is found without
 //   touching the lock (taking it, even for a moment, could make a Codex that is starting fail):
 //   on Linux from `/proc/locks` (kind `FLOCK`, matched by the file's inode and device; where only
@@ -19,6 +21,7 @@ import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { CheckContext, CheckRow } from "./check.ts";
+import { codexStatePath, queryStore } from "./stores.ts";
 
 /** Who holds the lock: nobody, a process, or someone this process cannot name (with the reason). */
 export type LockHolder = { readonly kind: "none" } | { readonly kind: "held"; readonly pid: number } | { readonly kind: "hidden"; readonly reason: string };
@@ -164,7 +167,14 @@ export function makeCodexRow(deps: CodexRowDeps = defaultCodexDeps()): CheckRow 
     try {
       statSync(file);
     } catch {
-      return { state: "not_open" };
+      let known: boolean;
+      try {
+        known = (await queryStore(codexStatePath(context.env), "SELECT id FROM threads WHERE id = ?", [sessionId])).length > 0;
+      } catch (error) {
+        return { state: "unknown", reason: `Codex's thread store on this machine could not be read (${error instanceof Error ? error.message : String(error)}), so the bridge cannot tell whether Codex still has this session open; make sure it has ended.` };
+      }
+      if (known) return { state: "not_open" };
+      return { state: "unknown", reason: `This session's files are not on this machine (no thread ${sessionId} in ${codexStatePath(context.env)}, no lock file), so the bridge cannot tell whether Codex still has it open; make sure it has ended.` };
     }
     const holder = await deps.holder(file);
     if (holder.kind === "none") return { state: "not_open" };

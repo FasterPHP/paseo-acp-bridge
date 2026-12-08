@@ -8,7 +8,11 @@ import { ACP_ADAPTERS } from "./handover.ts";
 /** One provider that may run the harness. */
 export interface ProviderCandidate {
   readonly provider: string;
-  /** The provider's `label`, when the configuration gives one. */
+  /**
+   * What heads the provider's command when there are several, without the brackets: `<id>: <label>`
+   * for a custom provider with a label, the bare ID without one, `<id>: built in, if installed where
+   * Paseo runs` for a built-in Paseo is not told about, and `<id>: built in` for one the file names.
+   */
   readonly label?: string;
 }
 
@@ -39,19 +43,26 @@ export function candidatesIn(config: unknown, provider: string): ProviderCandida
   if (!isRecord(config) || !isRecord(config.agents) || !isRecord(config.agents.providers)) return [];
   const entries = config.agents.providers as Record<string, unknown>;
   const adapter = Object.hasOwn(ACP_ADAPTERS, provider) ? ACP_ADAPTERS[provider] : undefined;
-  const labelOf = (entry: ProviderEntry | undefined): { label?: string } =>
-    typeof entry?.label === "string" && entry.label !== "" ? { label: entry.label } : {};
+  const labelOf = (id: string, entry: ProviderEntry): { label: string } =>
+    typeof entry.label === "string" && entry.label !== "" ? { label: `${id}: ${entry.label}` } : { label: id };
+  // Custom providers in file order, then the built-in: a custom one is what its owner set up.
   const out: ProviderCandidate[] = [];
   const own = Object.hasOwn(entries, provider) && isRecord(entries[provider]) ? (entries[provider] as ProviderEntry) : undefined;
-  if (own !== undefined ? own.enabled !== false : BUILT_IN.has(provider)) out.push({ provider, ...labelOf(own) });
+  let builtIn: ProviderCandidate | undefined;
+  if (own !== undefined ? own.enabled !== false : BUILT_IN.has(provider)) {
+    builtIn = BUILT_IN.has(provider)
+      ? { provider, label: own !== undefined ? `${provider}: built in` : `${provider}: built in, if installed where Paseo runs` }
+      : { provider, ...labelOf(provider, own ?? {}) };
+  }
   for (const [id, raw] of Object.entries(entries)) {
     if (id === provider || !isRecord(raw)) continue;
     const entry = raw as ProviderEntry;
     if (entry.enabled === false) continue;
     const extendsProvider = entry.extends === provider;
     const adapterProvider = entry.extends === "acp" && adapter !== undefined && commandNames(entry.command, adapter);
-    if (extendsProvider || adapterProvider) out.push({ provider: id, ...labelOf(entry) });
+    if (extendsProvider || adapterProvider) out.push({ provider: id, ...labelOf(id, entry) });
   }
+  if (builtIn !== undefined) out.push(builtIn);
   return out;
 }
 

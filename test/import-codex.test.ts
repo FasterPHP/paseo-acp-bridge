@@ -5,6 +5,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { checkOpenSession, providersWithRows } from "../src/import/index.ts";
 import { codexLockPath, holderFromProcLocks, makeCodexRow, parseProcLocks } from "../src/import/codex.ts";
 
@@ -28,6 +29,14 @@ afterEach(() => {
   }
   rmSync(codexHome, { recursive: true, force: true });
 });
+
+/** The thread in this machine's Codex store, so the session's files are here. */
+function seedThread(): void {
+  const db = new Database(join(codexHome, "state_5.sqlite"));
+  db.run("CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, cwd TEXT)");
+  db.run("INSERT OR REPLACE INTO threads (id, cwd) VALUES (?, ?)", [SESSION, "/tmp/w"]);
+  db.close();
+}
 
 /** Holds an exclusive flock on the lock file from a child (cwd /) until killed; resolves when it holds it. */
 async function holder(): Promise<ChildProcess> {
@@ -54,6 +63,7 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
   });
 
   test.skipIf(!hasFlock)("held, then killed, then removed: open with pid and cwd, then not_open (stale), then not_open", async () => {
+    seedThread();
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
     writeFileSync(lockFile(), "");
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
@@ -65,6 +75,22 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
     await exited;
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
     rmSync(lockFile());
+    expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
+  });
+
+  test("a thread that is not in this machine's store and has no lock file is unknown, never not_open (Codex in a container)", async () => {
+    const result = await checkOpenSession("codex", SESSION, context());
+    expect(result).toEqual({
+      state: "unknown",
+      reason: `This session's files are not on this machine (no thread ${SESSION} in ${join(codexHome, "state_5.sqlite")}, no lock file), so the bridge cannot tell whether Codex still has it open; make sure it has ended.`,
+    });
+    // A store holding other threads only is the same.
+    const db = new Database(join(codexHome, "state_5.sqlite"));
+    db.run("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT)");
+    db.run("INSERT INTO threads (id, cwd) VALUES ('other', '/x')");
+    db.close();
+    expect((await checkOpenSession("codex", SESSION, context())).state).toBe("unknown");
+    seedThread();
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
   });
 
