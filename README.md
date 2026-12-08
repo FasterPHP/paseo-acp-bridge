@@ -177,7 +177,7 @@ To move this Claude Code session to Paseo:
   2. In a terminal, run:
      paseo-acp-bridge import 0b6c...e1 --provider claude --cwd /home/me/project
      (or, from /home/me/project: paseo-acp-bridge import --latest --provider claude)
-     Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another.
+     Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.
 It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).
 Do not run the import before exiting: importing an open session forks it.
 ```

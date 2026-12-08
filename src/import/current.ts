@@ -29,7 +29,7 @@ function latestCommand(provider: string, cwd?: string, workspace?: CurrentWorksp
   return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd]), ...workspaceArgs(workspace)].map(shellWord).join(" ");
 }
 
-const WORKSPACE_HINT = "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another.";
+const WORKSPACE_HINT = "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.";
 
 /** `[label]` heading a command when there are several candidates. */
 function labelOf(candidate: ProviderCandidate): string {

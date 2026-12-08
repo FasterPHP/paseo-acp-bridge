@@ -274,5 +274,5 @@ export function unknownWorkspaceMessage(target: string, value: string, workspace
 
 /** The message of `workspace_unavailable` for a `--workspace` value that names more than one workspace. */
 export function ambiguousWorkspaceMessage(target: string, value: string, matches: readonly WorkspaceEntry[]): string {
-  return `Paseo at ${target} has more than one workspace named, titled or at ${value}: ${matches.map((workspace) => `${workspace.name} (${workspace.path}, ${workspace.id})`).join(", ")}; use a host path or a workspace ID`;
+  return `Paseo at ${target} has more than one workspace named, titled or at ${value}: ${matches.map((workspace) => `${workspace.name} (${workspace.path}, ${workspace.id})`).join(", ")}; use a title or a host path that matches only one`;
 }
