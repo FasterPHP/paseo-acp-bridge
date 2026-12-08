@@ -12,14 +12,24 @@ export interface CurrentOutcome {
   readonly status: number;
 }
 
-/** The import command for a known session. */
-function importCommand(provider: string, sessionId: string, cwd: string): string {
-  return ["paseo-acp-bridge", "import", sessionId, "--provider", provider, "--cwd", cwd].map(shellWord).join(" ");
+/** The workspace choice the printed commands carry: `--new-workspace`, or `--workspace <value>`. */
+export type CurrentWorkspace = { readonly kind: "new" } | { readonly kind: "join"; readonly value: string };
+
+function workspaceArgs(workspace?: CurrentWorkspace): string[] {
+  if (workspace === undefined) return [];
+  return workspace.kind === "new" ? ["--new-workspace"] : ["--workspace", workspace.value];
 }
 
-function latestCommand(provider: string, cwd?: string): string {
-  return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd])].map(shellWord).join(" ");
+/** The import command for a known session. */
+function importCommand(provider: string, sessionId: string, cwd: string, workspace?: CurrentWorkspace): string {
+  return ["paseo-acp-bridge", "import", sessionId, "--provider", provider, "--cwd", cwd, ...workspaceArgs(workspace)].map(shellWord).join(" ");
 }
+
+function latestCommand(provider: string, cwd?: string, workspace?: CurrentWorkspace): string {
+  return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd]), ...workspaceArgs(workspace)].map(shellWord).join(" ");
+}
+
+const WORKSPACE_HINT = "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another.";
 
 /** `[label]` heading a command when there are several candidates. */
 function labelOf(candidate: ProviderCandidate): string {
@@ -30,7 +40,7 @@ function labelOf(candidate: ProviderCandidate): string {
  * @param paseoHome the Paseo home whose `config.json` names the provider IDs to use; absent for a
  *   remote target, where the provider is used as given.
  */
-export async function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean, paseoHome?: string): Promise<CurrentOutcome> {
+export async function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean, paseoHome?: string, workspace?: CurrentWorkspace): Promise<CurrentOutcome> {
   // A custom provider (`claude-acp`) is read through its harness's rows.
   const rows = rowProviderFor(provider, paseoHome);
   const importable = importableOf(rows);
@@ -45,7 +55,7 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
   }
   const configured = paseoHome === undefined ? [] : providerCandidates(provider, paseoHome);
   const candidates: ProviderCandidate[] = configured.length > 0 ? configured : [{ provider }];
-  const commandFor = (candidate: ProviderCandidate): string => (found.found ? importCommand(candidate.provider, found.sessionId, found.cwd) : latestCommand(candidate.provider, dir));
+  const commandFor = (candidate: ProviderCandidate): string => (found.found ? importCommand(candidate.provider, found.sessionId, found.cwd, workspace) : latestCommand(candidate.provider, dir, workspace));
   const command = commandFor(candidates[0]!);
   if (json) {
     const list = configured.map((candidate) => ({ provider: candidate.provider, ...(candidate.label !== undefined ? { label: candidate.label } : {}), command: commandFor(candidate) }));
@@ -59,14 +69,15 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
   lines.push(`To move this ${harness} session to Paseo:`, `  1. Exit ${harness}.`);
   if (candidates.length === 1) {
     lines.push("  2. In a terminal, run:", `     ${command}`);
-    if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidates[0]!.provider)})`);
+    if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidates[0]!.provider, undefined, workspace)})`);
   } else {
     lines.push(`  2. In a terminal, run one of these (Paseo here has several ${harness} providers):`);
     for (const candidate of candidates) {
       lines.push(`     ${labelOf(candidate)}`, `     ${commandFor(candidate)}`);
-      if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidate.provider)})`);
+      if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidate.provider, undefined, workspace)})`);
     }
   }
+  if (workspace === undefined) lines.push(`     ${WORKSPACE_HINT}`);
   if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
     "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",

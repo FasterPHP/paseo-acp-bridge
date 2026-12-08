@@ -10,6 +10,7 @@
 - The check for an open session maps such a custom provider (for example `claude-acp`) to its harness's row instead of answering `unknown`.
 - `paseo-acp-bridge install-skill [--yes] [--uninstall]` installs the `move-to-paseo` skill: `~/.agents/skills/move-to-paseo/SKILL.md`, Codex's user-only policy beside it, and a link from Claude Code's skills directory when it exists. It lists its actions and asks first, never overwrites a file or link it did not write, and `--uninstall` undoes it. Nothing installs it automatically.
 - The `move-to-paseo` skill (`/move-to-paseo` in Claude Code and OpenCode, `$move-to-paseo` in Codex, `skill:move-to-paseo` in Auggie) runs `import --current` and shows its output; it never imports.
+- `import` takes `--new-workspace` (a new workspace in the import directory, where Paseo would otherwise use the directory's existing one) or `--workspace <name, title or host path>` (join an existing workspace of that directory, as Paseo allows nothing else; unknown, ambiguous or of another directory is refused before anything is imported). The two are mutually exclusive, both work with `--latest`, and `--current` carries them into the commands it prints, or suggests them when neither is given. `_paseo/import` accepts `newWorkspace` or `workspaceId`.
 - The README has a section "Moving a session to Paseo" with the skill, the steps without it, and a note for each harness.
 
 ### Fixes

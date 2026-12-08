@@ -35,7 +35,7 @@ export class UsageError extends Error {
 }
 
 export const USAGE = `Usage: paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--workspaces all|folder] [--debug]
-       paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json]
+       paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-workspace | --workspace <name>] [--yes] [--json]
        paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]
 
 An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP sessions.
@@ -52,10 +52,11 @@ An ACP agent over stdio that exposes the agents of a Paseo daemon as ACP session
   --version                  print the version
   --help                     print this text
 
-import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json]
+import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-workspace | --workspace <name>] [--yes] [--json]
   brings a session of a provider's own store into Paseo (with the target options above). --latest picks the newest
   session of the directory that is not open; --current, run inside a harness, imports nothing and prints the command
-  to run after exiting it.
+  to run after exiting it. --new-workspace gives the session a new workspace in its directory; --workspace <name>
+  joins an existing one (by name, title or host path); with neither, Paseo uses the directory's existing workspace.
 
 install-skill [--yes] [--uninstall] [--json]
   installs (or removes) the move-to-paseo skill for Claude Code, Codex, OpenCode and Auggie; it lists what it will do and asks first.

@@ -121,6 +121,46 @@ export function matchWorkspace(workspaces: readonly WorkspaceEntry[], value: str
   );
 }
 
+/**
+ * The workspaces `value` names at the first kind of match that finds any (name, then title, then
+ * host path), so a caller can tell an ambiguous name from an unknown one.
+ */
+export function matchWorkspaces(workspaces: readonly WorkspaceEntry[], value: string): WorkspaceEntry[] {
+  const tiers = [
+    (workspace: WorkspaceEntry) => workspace.name === value,
+    (workspace: WorkspaceEntry) => workspace.title === value,
+    (workspace: WorkspaceEntry) => stripSlash(workspace.path) === stripSlash(value),
+  ];
+  for (const tier of tiers) {
+    const found = workspaces.filter(tier);
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
+/** The page of the daemon's workspace list the bridge reads. */
+interface WorkspaceLister {
+  list(options: { sort: { key: "name"; direction: "asc" }[]; page: { limit: number; cursor?: string } }): Promise<{ entries: readonly WorkspaceDescriptor[]; pageInfo: unknown }>;
+}
+
+/** Every workspace the daemon has, page by page. */
+export async function listAllWorkspaces(api: { workspaces: WorkspaceLister }, onEntry?: (entry: WorkspaceEntry) => void): Promise<WorkspaceEntry[]> {
+  const out: WorkspaceEntry[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 50; page++) {
+    const result = await api.workspaces.list({ sort: [{ key: "name", direction: "asc" }], page: { limit: 200, ...(cursor ? { cursor } : {}) } });
+    for (const workspace of result.entries) {
+      const entry = workspaceEntry(workspace);
+      out.push(entry);
+      onEntry?.(entry);
+    }
+    const info = result.pageInfo as { hasMore?: boolean; nextCursor?: string | null };
+    if (!info.hasMore || !info.nextCursor) break;
+    cursor = info.nextCursor;
+  }
+  return out;
+}
+
 /** What a workspace is called to the user: its title (Paseo names a chat's workspace after the chat), else its name. */
 export function workspaceLabel(workspace: WorkspaceEntry): string {
   return workspace.title ?? workspace.name;
@@ -230,4 +270,9 @@ export function workspaceRequiredMessage(target: string): string {
 export function unknownWorkspaceMessage(target: string, value: string, workspaces: readonly WorkspaceEntry[]): string {
   const known = workspaces.length === 0 ? "none" : workspaces.map((workspace) => `${workspace.name} (${workspace.path})`).join(", ");
   return `Paseo at ${target} has no workspace named or titled ${value}, or at that path; its workspaces: ${known}`;
+}
+
+/** The message of `workspace_unavailable` for a `--workspace` value that names more than one workspace. */
+export function ambiguousWorkspaceMessage(target: string, value: string, matches: readonly WorkspaceEntry[]): string {
+  return `Paseo at ${target} has more than one workspace named, titled or at ${value}: ${matches.map((workspace) => `${workspace.name} (${workspace.path}, ${workspace.id})`).join(", ")}; use a host path or a workspace ID`;
 }

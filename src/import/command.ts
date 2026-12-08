@@ -13,7 +13,7 @@ import { Daemon, type DaemonOptions } from "../daemon.ts";
 import { DebugLog } from "../log.ts";
 import { secretsOf, selectTarget, TargetError, describeTarget, type Target } from "../target.ts";
 import { BRIDGE_VERSION } from "../version.ts";
-import { ImportDeclined, importSession } from "./import.ts";
+import { ImportDeclined, importSession, resolveWorkspace, type ImportWorkspace } from "./import.ts";
 import type { OpenCheck } from "./check.ts";
 import { describeCurrent } from "./current.ts";
 import { providerCandidates } from "./provider-config.ts";
@@ -21,7 +21,7 @@ import { getHandoverRow, harnessName, importableOf, notImportableMessage, rowPro
 import { printable } from "./stores.ts";
 import { checkOpenSession } from "./check.ts";
 
-export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--yes] [--json] [--home <dir> | --host <host>]
+export const IMPORT_USAGE = `Usage: paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-workspace | --workspace <name>] [--yes] [--json] [--home <dir> | --host <host>]
 
 Brings a session of a provider's own store into Paseo, after checking that nothing has it open.
 Name the session in exactly one way:
@@ -32,6 +32,8 @@ Name the session in exactly one way:
 
   --provider <p>  the Paseo provider the session belongs to (required)
   --cwd <dir>     the session's working directory (default: the current directory)
+  --new-workspace give the session a new workspace in that directory (default: Paseo's existing workspace for it)
+  --workspace <w> join an existing workspace of that directory, by name, title or host path
   --yes           do not ask for confirmation (not with --current)
   --json          print { "sessionId": ..., "check": ... } instead of a sentence
   --home <dir>    the daemon of this Paseo home (else PASEO_HOME, else ~/.paseo)
@@ -45,6 +47,8 @@ interface ImportArgs {
   latest: boolean;
   provider: string;
   cwd?: string;
+  newWorkspace: boolean;
+  workspace?: string;
   yes: boolean;
   json: boolean;
   home?: string;
@@ -57,7 +61,7 @@ class ImportUsageError extends Error {}
 
 /** Parses the arguments after `import`. */
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
-  const out: Partial<ImportArgs> & { yes: boolean; json: boolean; debug: boolean; help: boolean; current: boolean; latest: boolean } = { yes: false, json: false, debug: false, help: false, current: false, latest: false };
+  const out: Partial<ImportArgs> & { newWorkspace: boolean; yes: boolean; json: boolean; debug: boolean; help: boolean; current: boolean; latest: boolean } = { newWorkspace: false, yes: false, json: false, debug: false, help: false, current: false, latest: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -77,6 +81,16 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
       case "--cwd":
         out.cwd = value();
         break;
+      case "--new-workspace":
+        if (inline !== undefined) throw new ImportUsageError("The option `--new-workspace` takes no value");
+        out.newWorkspace = true;
+        break;
+      case "--workspace": {
+        const named = value();
+        if (named === "") throw new ImportUsageError("The option `--workspace` needs a workspace name, title or path");
+        out.workspace = named;
+        break;
+      }
       case "--home":
         out.home = value();
         break;
@@ -114,6 +128,7 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
   if (forms === 0) throw new ImportUsageError("A session ID, `--current` or `--latest` is required");
   if (forms > 1) throw new ImportUsageError("Give the session in one way only: a session ID, `--current` or `--latest`");
   if (out.provider === undefined || out.provider === "") throw new ImportUsageError("The option `--provider` is required");
+  if (out.newWorkspace && out.workspace !== undefined) throw new ImportUsageError("`--new-workspace` and `--workspace` cannot be used together: give the session a workspace of its own, or join an existing one");
   if (out.current && out.yes) throw new ImportUsageError("`--yes` cannot be used with `--current`: this session is still open and cannot be imported from inside it; exit it first, then import it");
   return { ...out, sessionId: positional[0] ?? "", provider: out.provider };
 }
@@ -213,7 +228,7 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
     } catch (error) {
       if (!(error instanceof TargetError)) throw error;
     }
-    const outcome = await describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json, paseoHome);
+    const outcome = await describeCurrent(args.provider, env, args.cwd ?? io.cwd, args.json, paseoHome, args.newWorkspace ? { kind: "new" } : args.workspace !== undefined ? { kind: "join", value: args.workspace } : undefined);
     io.stdout(outcome.stdout);
     return outcome.status;
   }
@@ -287,9 +302,11 @@ export async function runImportCommand(argv: readonly string[], io: ImportComman
   }
   try {
     const connection = await daemon.require();
+    // An unknown or ambiguous workspace is refused before the open check, the question or anything sent to Paseo.
+    const workspace: ImportWorkspace | undefined = args.newWorkspace ? { kind: "new" } : args.workspace !== undefined ? await resolveWorkspace(connection, args.workspace, describeTarget(target), importCwd) : undefined;
     const result = await importSession(
       connection,
-      { provider: args.provider, sessionId, cwd: importCwd },
+      { provider: args.provider, sessionId, cwd: importCwd, ...(workspace !== undefined ? { workspace } : {}) },
       {
         target: describeTarget(target),
         context: { env, ...(paseoHome !== undefined ? { paseoHome } : {}) },
