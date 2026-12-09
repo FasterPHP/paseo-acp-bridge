@@ -994,6 +994,12 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       context.log.log("connection given up", { sessions: sessions.size });
     },
 
+    daemonStopped(context) {
+      let failed = 0;
+      for (const session of sessions.values()) if (session.daemonStopped()) failed++;
+      context.log.log("daemon stopped under open prompts", { sessions: sessions.size, failed });
+    },
+
     async rebindSessions(context) {
       const stale = [...sessions.values()].filter((session) => session.stale);
       if (stale.length === 0) return;

@@ -175,6 +175,12 @@ export function startBridge(options: BridgeOptions): Bridge {
     void context.notify(CONNECTION_NOTIFICATION, { ...notice });
   });
 
+  // A lost connection that is the daemon stopping: the open prompts fail as they did when Paseo
+  // ended its running turns before closing (0.18), with `turn_failed`.
+  daemon.onDaemonStopped(() => {
+    if (initialised) handler.daemonStopped?.(context);
+  });
+
   const finished = connection.closed
     .catch(() => undefined)
     .then(async () => {

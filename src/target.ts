@@ -114,6 +114,23 @@ export function publishedEndpoint(home: string): string | undefined {
   }
 }
 
+/**
+ * Which daemon process holds a home's `paseo.pid` (its `pid` and `startedAt`), read from the file
+ * only: whether that process is alive is never asked, since from a sandbox or another namespace it
+ * misleads. Undefined when no daemon publishes one (the file is gone or unreadable).
+ */
+export function publishedDaemon(home: string): string | undefined {
+  const path = join(home, "paseo.pid");
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { pid?: unknown; startedAt?: unknown };
+    if (typeof parsed.pid !== "number" && typeof parsed.pid !== "string") return undefined;
+    return `${String(parsed.pid)}@${typeof parsed.startedAt === "string" ? parsed.startedAt : ""}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The endpoint to connect to: the host, or the home's published endpoint (undefined: none). */
 export function targetEndpoint(target: Target): string | undefined {
   return target.kind === "host" ? target.host : publishedEndpoint(target.home);

@@ -8,6 +8,12 @@
 // - The connection: once made, the SDK reconnects on its own; its states are mapped to `connected`,
 //   `reconnecting` and `disconnected` (given up) and reported to listeners, which the agent turns
 //   into `_paseo/connection` notifications.
+// - A stop told from a cut: a daemon that stops closes its connections without ending its running
+//   turns (Paseo 0.20), which looks like a network cut. For a home target, while the SDK
+//   reconnects, the home's `paseo.pid` is read (only read) every `STOP_WATCH_MS`: once it is gone
+//   or names another process than the one connected to, the daemon has stopped (or restarted), and
+//   the stop listeners are told, once per lost connection. A host target has no such signal and is
+//   always taken as cut.
 // - Start command: named for the user, never run. The default home with the user unit
 //   `paseo.service` names systemd; any other home `paseo daemon start --home <home>`; a host
 //   target names none. The bridge starts nothing.
@@ -16,12 +22,14 @@ import { delimiter, join } from "node:path";
 import { bridgeError } from "./errors.ts";
 import { DebugLog } from "./log.ts";
 import { connect as adapterConnect, PaseoConnectError, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
-import { describeTarget, resolveCredentials, targetEndpoint, type Target } from "./target.ts";
+import { describeTarget, publishedDaemon, resolveCredentials, targetEndpoint, type Target } from "./target.ts";
 import { isRemoteTarget } from "./workspaces.ts";
 
 type Env = Record<string, string | undefined>;
 
 export const DETECT_TIMEOUT_MS = 1500;
+/** How often a home's `paseo.pid` is read while the connection is lost (the stop check). */
+export const STOP_WATCH_MS = 250;
 export const SYSTEMD_UNIT = "paseo.service";
 
 /** The user unit file that makes the default home start through systemd. */
@@ -115,6 +123,10 @@ export interface DaemonOptions {
   readonly desktopInstalled?: () => boolean;
   /** The adapter's `connect`, replaceable in tests. */
   readonly connect?: (options: PaseoConnectOptions) => Promise<PaseoConnection>;
+  /** Which daemon a home's `paseo.pid` names (`publishedDaemon`), replaceable in tests. */
+  readonly publishedDaemon?: (home: string) => string | undefined;
+  /** How often the stop check reads `paseo.pid` (default `STOP_WATCH_MS`). */
+  readonly stopWatchMs?: number;
 }
 
 function mapState(state: PaseoConnectionState): ConnectionNotice["state"] {
@@ -144,6 +156,12 @@ export class Daemon {
   private givenUp = false;
   private closed = false;
   private readonly listeners = new Set<(notice: ConnectionNotice) => void>();
+  private readonly stopListeners = new Set<() => void>();
+  private readonly readDaemon: (home: string) => string | undefined;
+  private readonly stopWatchMs: number;
+  /** The daemon `paseo.pid` named when the connection was last made (a home target only). */
+  private connectedDaemon: string | undefined;
+  private stopWatch: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: DaemonOptions) {
     this.target = options.target;
@@ -153,6 +171,8 @@ export class Daemon {
     this.connectImpl = options.connect ?? adapterConnect;
     this.appVersion = options.appVersion;
     this.desktopCheck = options.desktopInstalled ?? (() => desktopInstalled({ env: this.env }));
+    this.readDaemon = options.publishedDaemon ?? publishedDaemon;
+    this.stopWatchMs = options.stopWatchMs ?? STOP_WATCH_MS;
   }
 
   /** Paseo Desktop is installed and this is the default local home (not `--home` or `--host`). */
@@ -177,6 +197,12 @@ export class Daemon {
   onConnectionChange(listener: (notice: ConnectionNotice) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Calls `listener` when a lost connection turns out to be the daemon stopping (see the stop check above). */
+  onDaemonStopped(listener: () => void): () => void {
+    this.stopListeners.add(listener);
+    return () => this.stopListeners.delete(listener);
   }
 
   /** Tries to connect once (single flight); leaves the status `connected` or `unreachable`. */
@@ -231,6 +257,7 @@ export class Daemon {
     this.current = connection;
     this.statusValue = "connected";
     this.lastServerId = connection.serverId() ?? this.lastServerId;
+    this.noteConnectedDaemon();
     let last: ConnectionNotice["state"] = "connected";
     this.unsubscribe = connection.subscribeConnectionStatus((state) => {
       if (this.current !== connection) return;
@@ -241,9 +268,13 @@ export class Daemon {
       if (mapped === "connected") {
         this.statusValue = "connected";
         this.lastServerId = connection.serverId() ?? this.lastServerId;
+        this.endStopWatch();
+        this.noteConnectedDaemon();
       } else if (mapped === "reconnecting") {
         this.statusValue = "reconnecting";
+        this.startStopWatch();
       } else {
+        this.endStopWatch();
         // Given up (disposed, or a failure the SDK does not retry, such as a refused password).
         this.statusValue = "unreachable";
         this.authFailed = true;
@@ -254,6 +285,39 @@ export class Daemon {
     });
     // A connection replacing one that was given up: tell the client it is back.
     if (replacing) this.emit({ state: "connected", target: describeTarget(this.target) });
+  }
+
+  private noteConnectedDaemon(): void {
+    this.connectedDaemon = this.target.kind === "home" ? this.readDaemon(this.target.home) : undefined;
+  }
+
+  /** The stop check: reads `paseo.pid` now and then every `stopWatchMs` until the connection is back or the daemon is found gone. */
+  private startStopWatch(): void {
+    if (this.stopWatch !== undefined || this.target.kind !== "home" || this.connectedDaemon === undefined) return;
+    const home = this.target.home;
+    const check = (): boolean => {
+      const now = this.readDaemon(home);
+      if (now === this.connectedDaemon) return false;
+      this.endStopWatch();
+      this.log.log("daemon stopped", { target: describeTarget(this.target), pidFile: now === undefined ? "gone" : "another process" });
+      for (const listener of [...this.stopListeners]) {
+        try {
+          listener();
+        } catch (error) {
+          this.log.log("stop listener failed", { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return true;
+    };
+    this.stopWatch = setInterval(check, this.stopWatchMs);
+    (this.stopWatch as { unref?: () => void }).unref?.();
+    check();
+  }
+
+  private endStopWatch(): void {
+    if (this.stopWatch === undefined) return;
+    clearInterval(this.stopWatch);
+    this.stopWatch = undefined;
   }
 
   private drop(connection: PaseoConnection): void {
@@ -362,6 +426,7 @@ export class Daemon {
   /** Closes the connection (detach: agents are left running). */
   async close(): Promise<void> {
     this.closed = true;
+    this.endStopWatch();
     const connection = this.current;
     this.current = null;
     this.unsubscribe?.();

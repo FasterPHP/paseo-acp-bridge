@@ -223,6 +223,21 @@ export class BridgedSession {
     }
   }
 
+  /**
+   * The daemon stopped while the connection was lost: the open prompt fails with `turn_failed`
+   * (`DAEMON_STOPPED_MESSAGE`). The subscription stays, so a daemon started again is recovered as
+   * after any cut. Says whether a prompt was open.
+   */
+  daemonStopped(): boolean {
+    const prompt = this.prompt;
+    if (this.closed || prompt === null) return false;
+    this.prompt = null;
+    this.mapper.abandonOwnMessage(prompt.clientMessageId);
+    this.io.log.log("prompt failed: the daemon stopped", { sessionId: this.sessionId, turnId: prompt.turnId });
+    prompt.reject(bridgeError("turn_failed", DAEMON_STOPPED_MESSAGE));
+    return true;
+  }
+
   /** Binds the session to a handle of the new connection: subscribes, then recovers what was missed like after a reconnect. */
   async rebind(handle: PaseoAgentHandle): Promise<void> {
     if (this.closed) return;
