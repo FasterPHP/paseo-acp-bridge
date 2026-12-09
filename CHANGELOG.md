@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - Built and tested against Paseo 0.20.3 (`@getpaseo/client` and `@getpaseo/protocol` 0.20.3, pinned exactly; was 0.18.1).
 - Paseo 0.20 closes its connections on a stop without ending the running turns first, which looked like a network cut, so an open prompt waited for a daemon that might never come back. For a local daemon the bridge now reads the home's `paseo.pid` while it reconnects: once the file is gone or names another process, open prompts fail with `turn_failed`, "Paseo stopped while this turn was running", as before. A daemon reached with `--host` is still taken as cut.
