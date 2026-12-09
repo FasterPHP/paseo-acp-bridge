@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Built and tested against Paseo 0.20.3 (`@getpaseo/client` and `@getpaseo/protocol` 0.20.3, pinned exactly; was 0.18.1).
+- Paseo 0.20 closes its connections on a stop without ending the running turns first, which looked like a network cut, so an open prompt waited for a daemon that might never come back. For a local daemon the bridge now reads the home's `paseo.pid` while it reconnects: once the file is gone or names another process, open prompts fail with `turn_failed`, "Paseo stopped while this turn was running", as before. A daemon reached with `--host` is still taken as cut.
+- A turn whose end was missed during a lost connection, when the agent is closed after the reconnect, now ends `failed` ("Paseo closed the agent while this turn was running") and its prompt fails with `turn_failed`, where it used to resolve `end_turn`.
+- Paseo 0.20 keeps an agent's history after a restart even when its provider cannot resume sessions, so no `_paseo/timeline_reset` `unreadable` is sent and a load works; a prompt to such an agent now fails with `session_unreadable` and the provider's label instead of a generic send error.
+
 ## 0.3.0
 
 ### Moving a harness's session to Paseo
