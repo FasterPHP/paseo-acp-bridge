@@ -641,6 +641,13 @@ export class BridgedSession {
       if (this.prompt === prompt) this.prompt = null;
       // The answer may already have come (the turn ended before the send's own failure arrived).
       if (prompt.delivery === "sending" && prompt.turnId !== null) return answered;
+      // A closed agent Paseo cannot reopen (a provider without resume after a restart): Paseo 0.20
+      // keeps its history readable, so this send is where it shows, with the same error as when
+      // the timeline could not be read.
+      if ((await this.readSnapshot())?.status === "closed") {
+        this.io.log.log("prompt refused: session_unreadable", { sessionId: this.sessionId, error: message(error) });
+        throw bridgeError("session_unreadable", unreadableMessage(this.providerLabel(), message(error)), this.target?.());
+      }
       throw new RequestError(-32603, `The prompt could not be sent to Paseo: ${message(error)}`);
     }
     return answered;
