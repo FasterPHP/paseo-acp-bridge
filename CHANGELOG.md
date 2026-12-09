@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- The checks for an open Claude Code or Codex session answer `unknown`, naming what is missing, instead of `not_open` when the session's files are not on the machine the bridge runs on (a harness in a container without a shared configuration directory, or on another machine), so such a session is no longer imported as if it had ended.
 - The check for an open Codex session no longer answers `not_open` for a live thread on btrfs, where `stat` reports the subvolume's device and `/proc/locks` the filesystem's. When only the inode matches, the holder is confirmed by its open descriptor on the lock file, and the answer is `unknown` (with the reason) when that cannot be read.
 
 ## 0.2.1
