@@ -71,6 +71,8 @@ export interface SessionHandler {
   listWorkspaces?(context: BridgeContext): Promise<Record<string, unknown>>;
   /** The daemon connection was given up on (credentials refused): fail every open prompt with `error` and forget the dead handles. */
   givenUp?(error: RequestError, context: BridgeContext): void;
+  /** The daemon stopped under a lost connection (a home target's `paseo.pid` is gone or replaced): fail every open prompt with `turn_failed`. */
+  daemonStopped?(context: BridgeContext): void;
   /** Called after a daemon-needing method has its live connection: binds the sessions of a given-up connection to it. */
   rebindSessions?(context: BridgeContext): Promise<void>;
   /** The client left (stdin closed): release subscriptions and leave every agent as it is. */

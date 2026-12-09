@@ -31,7 +31,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
           const response = await client.initialize();
           const ms = Date.now() - sent;
           const meta = paseoMeta(response);
-          expect(meta.daemon).toMatchObject({ state: "connected", target: daemon.listen, serverId: daemon.serverId, startCommand: `paseo daemon start --home ${daemon.home}`, version: "0.18.1" });
+          expect(meta.daemon).toMatchObject({ state: "connected", target: daemon.listen, serverId: daemon.serverId, startCommand: `paseo daemon start --home ${daemon.home}`, version: "0.20.3" });
           expect(meta.serverId).toBe(daemon.serverId);
           expect(meta.provider).toBe("fake");
           expect(meta.extensions).toEqual([...PASEO_EXTENSIONS]);

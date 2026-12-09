@@ -12,11 +12,11 @@ import { bound } from "./timing.ts";
 const root = join(import.meta.dir, "..");
 
 describe("adapter contract", () => {
-  test("@getpaseo/client is the pinned 0.18.1", () => {
+  test("@getpaseo/client is the pinned 0.20.3", () => {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    expect(manifest.dependencies["@getpaseo/client"]).toBe("0.18.1");
+    expect(manifest.dependencies["@getpaseo/client"]).toBe("0.20.3");
     const installed = JSON.parse(readFileSync(join(root, "node_modules", "@getpaseo", "client", "package.json"), "utf8"));
-    expect(installed.version).toBe("0.18.1");
+    expect(installed.version).toBe("0.20.3");
   });
 
   test("the adapter's exports", () => {

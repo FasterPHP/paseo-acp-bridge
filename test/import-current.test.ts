@@ -1,14 +1,25 @@
 // `import --current`, the handover table, and the refusal of providers Paseo cannot import.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { defaultDeps as claudeDefaultDeps } from "../src/import/claude.ts";
 import { join, resolve } from "node:path";
 import { importSession, runImportCommand, withHandoverRows, type HandoverRow, type ImportCommandIo } from "../src/import/index.ts";
 import type { PaseoConnection } from "../src/paseo-adapter.ts";
 import { tempDir } from "./bridge-process.ts";
+
+/** Directories made directly under the system temporary directory (outside any git checkout), removed after each test. */
+const outsideTemps: string[] = [];
+function outsideTemp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  outsideTemps.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of outsideTemps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 const root = resolve(import.meta.dir, "..");
 
@@ -410,7 +421,7 @@ describe("Handover rows per harness", () => {
   });
 
   test("Auggie in a git repository: the step is --latest with --cwd the git root", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "mtp-repo-"));
+    const repo = outsideTemp("mtp-repo-");
     mkdirSync(join(repo, ".git"));
     mkdirSync(join(repo, "sub"));
     const r = await current(["--provider", "auggie"], { HOME: tempDir("home"), PI_CODING_AGENT: "true" }, join(repo, "sub"));
@@ -423,7 +434,7 @@ describe("Handover rows per harness", () => {
   });
 
   test("Auggie outside a repository: its own directory", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "mtp-nogit-"));
+    const dir = outsideTemp("mtp-nogit-");
     const r = await current(["--provider", "auggie"], { HOME: tempDir("home") }, dir);
     expect(r.out).toContain(`--latest --provider auggie --cwd ${dir}`);
   });

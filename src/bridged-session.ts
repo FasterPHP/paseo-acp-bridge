@@ -66,6 +66,9 @@ export const UNREQUESTED_CANCEL_HOLD_MS = 2500;
 
 export const DAEMON_STOPPED_MESSAGE = "Paseo stopped while this turn was running";
 
+/** A turn whose end was missed while the snapshot after the recovery shows the agent closed: it never finished (Paseo 0.20 closes agents on a stop without ending their turns). */
+export const AGENT_CLOSED_MESSAGE = "Paseo closed the agent while this turn was running";
+
 export const TURN_RUNNING_MESSAGE = "A turn is already running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
@@ -221,6 +224,21 @@ export class BridgedSession {
       this.mapper.abandonOwnMessage(prompt.clientMessageId);
       prompt.reject(error);
     }
+  }
+
+  /**
+   * The daemon stopped while the connection was lost: the open prompt fails with `turn_failed`
+   * (`DAEMON_STOPPED_MESSAGE`). The subscription stays, so a daemon started again is recovered as
+   * after any cut. Says whether a prompt was open.
+   */
+  daemonStopped(): boolean {
+    const prompt = this.prompt;
+    if (this.closed || prompt === null) return false;
+    this.prompt = null;
+    this.mapper.abandonOwnMessage(prompt.clientMessageId);
+    this.io.log.log("prompt failed: the daemon stopped", { sessionId: this.sessionId, turnId: prompt.turnId });
+    prompt.reject(bridgeError("turn_failed", DAEMON_STOPPED_MESSAGE));
+    return true;
   }
 
   /** Binds the session to a handle of the new connection: subscribes, then recovers what was missed like after a reconnect. */
@@ -623,6 +641,13 @@ export class BridgedSession {
       if (this.prompt === prompt) this.prompt = null;
       // The answer may already have come (the turn ended before the send's own failure arrived).
       if (prompt.delivery === "sending" && prompt.turnId !== null) return answered;
+      // A closed agent Paseo cannot reopen (a provider without resume after a restart): Paseo 0.20
+      // keeps its history readable, so this send is where it shows, with the same error as when
+      // the timeline could not be read.
+      if ((await this.readSnapshot())?.status === "closed") {
+        this.io.log.log("prompt refused: session_unreadable", { sessionId: this.sessionId, error: message(error) });
+        throw bridgeError("session_unreadable", unreadableMessage(this.providerLabel(), message(error)), this.target?.());
+      }
       throw new RequestError(-32603, `The prompt could not be sent to Paseo: ${message(error)}`);
     }
     return answered;
@@ -780,12 +805,17 @@ export class BridgedSession {
     await this.onTurn({ sessionId: this.sessionId, turnId, state: "started", origin, recovered: true });
   }
 
-  /** Ends a turn whose end was missed (once: a turn already ended is left alone). */
-  private async endMissedTurn(turnId: string): Promise<void> {
+  /**
+   * Ends a turn whose end was missed (once: a turn already ended is left alone). `agentClosed`: the
+   * snapshot after the recovery shows the agent closed, so the turn was cut off, not completed.
+   */
+  private async endMissedTurn(turnId: string, agentClosed = false): Promise<void> {
     if (this.endedTurns.has(turnId)) return;
     const own = this.prompt?.turnId === turnId;
     const origin = own ? "self" : (this.mapper.turnOrigin(turnId) ?? "other");
-    const state = this.failedTurns.has(turnId) ? "failed" : own && this.prompt?.cancelRequested ? "cancelled" : "completed";
+    const cancelled = own && this.prompt?.cancelRequested === true;
+    const closed = agentClosed && !cancelled && !this.failedTurns.has(turnId);
+    const state = this.failedTurns.has(turnId) || closed ? "failed" : cancelled ? "cancelled" : "completed";
     this.io.log.log("turn ended during the cut", { sessionId: this.sessionId, turnId, state });
     await this.onTurn({
       sessionId: this.sessionId,
@@ -793,7 +823,7 @@ export class BridgedSession {
       state,
       origin,
       recovered: true,
-      ...(state === "failed" ? { error: { message: "The turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
+      ...(state === "failed" ? { error: { message: closed ? AGENT_CLOSED_MESSAGE : "The turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
     });
   }
 
@@ -813,10 +843,11 @@ export class BridgedSession {
     const open = new Set(this.openTurns());
     if (this.prompt?.turnId) open.add(this.prompt.turnId);
     if (this.foreignTurnId !== null) open.add(this.foreignTurnId);
-    for (const turnId of open) if (turnId !== active) await this.endMissedTurn(turnId);
+    const agentClosed = agent.status === "closed";
+    for (const turnId of open) if (turnId !== active) await this.endMissedTurn(turnId, agentClosed);
     if (active !== null && !this.seenTurns.has(active) && !this.endedTurns.has(active)) {
       // Running, with nothing on its timeline yet.
-      for (const turnId of this.openTurns()) if (turnId !== active) await this.endMissedTurn(turnId);
+      for (const turnId of this.openTurns()) if (turnId !== active) await this.endMissedTurn(turnId, agentClosed);
       await this.startMissedTurn(active, false);
     }
 

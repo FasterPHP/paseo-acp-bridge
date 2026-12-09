@@ -3,7 +3,8 @@
 // beyond the documented public API goes through here, so a client upgrade is checked in one
 // place, by the contract test (test/adapter.contract.test.ts and its daemon variant).
 //
-// Internal or undocumented, in `@getpaseo/client` 0.17.5:
+// Internal or undocumented, in `@getpaseo/client` 0.17.5 and still in 0.20.3 (the setters gained an
+// optional `expectedProvider` in 0.20, which the bridge does not pass):
 //   - `@getpaseo/client/node`: `createHostClient` (the transports: TCP, Unix socket, Windows pipe,
 //     SSH, relay offers) and `parseHostTarget` (the CLI's host grammar).
 //   - On `DaemonClient` only: `cancelAgent`, `setAgentMode`, `setAgentModel`,

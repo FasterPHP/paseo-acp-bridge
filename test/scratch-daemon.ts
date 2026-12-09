@@ -26,7 +26,7 @@ export const LIVE_PORT = 6767;
 /**
  * The built-in provider IDs a scratch daemon switches off when the installed Paseo cannot be asked:
  * Paseo's own (`@getpaseo/protocol` provider-config) and the providers its built-in plugins add
- * (0.18.1: antigravity, fx, goose, hermes, hoplite, muse).
+ * (0.18.1 and 0.20.3: antigravity, fx, goose, hermes, hoplite, muse).
  */
 export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "fx", "goose", "hermes", "hoplite", "muse"] as const;
 
