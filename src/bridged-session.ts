@@ -66,6 +66,9 @@ export const UNREQUESTED_CANCEL_HOLD_MS = 2500;
 
 export const DAEMON_STOPPED_MESSAGE = "Paseo stopped while this turn was running";
 
+/** A turn whose end was missed while the snapshot after the recovery shows the agent closed: it never finished (Paseo 0.20 closes agents on a stop without ending their turns). */
+export const AGENT_CLOSED_MESSAGE = "Paseo closed the agent while this turn was running";
+
 export const TURN_RUNNING_MESSAGE = "A turn is already running; wait for it to end or cancel it";
 
 /** What a session needs from the bridge around it. */
@@ -795,12 +798,17 @@ export class BridgedSession {
     await this.onTurn({ sessionId: this.sessionId, turnId, state: "started", origin, recovered: true });
   }
 
-  /** Ends a turn whose end was missed (once: a turn already ended is left alone). */
-  private async endMissedTurn(turnId: string): Promise<void> {
+  /**
+   * Ends a turn whose end was missed (once: a turn already ended is left alone). `agentClosed`: the
+   * snapshot after the recovery shows the agent closed, so the turn was cut off, not completed.
+   */
+  private async endMissedTurn(turnId: string, agentClosed = false): Promise<void> {
     if (this.endedTurns.has(turnId)) return;
     const own = this.prompt?.turnId === turnId;
     const origin = own ? "self" : (this.mapper.turnOrigin(turnId) ?? "other");
-    const state = this.failedTurns.has(turnId) ? "failed" : own && this.prompt?.cancelRequested ? "cancelled" : "completed";
+    const cancelled = own && this.prompt?.cancelRequested === true;
+    const closed = agentClosed && !cancelled && !this.failedTurns.has(turnId);
+    const state = this.failedTurns.has(turnId) || closed ? "failed" : cancelled ? "cancelled" : "completed";
     this.io.log.log("turn ended during the cut", { sessionId: this.sessionId, turnId, state });
     await this.onTurn({
       sessionId: this.sessionId,
@@ -808,7 +816,7 @@ export class BridgedSession {
       state,
       origin,
       recovered: true,
-      ...(state === "failed" ? { error: { message: "The turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
+      ...(state === "failed" ? { error: { message: closed ? AGENT_CLOSED_MESSAGE : "The turn failed while the bridge was disconnected (its error is in the agent's messages)" } } : {}),
     });
   }
 
@@ -828,10 +836,11 @@ export class BridgedSession {
     const open = new Set(this.openTurns());
     if (this.prompt?.turnId) open.add(this.prompt.turnId);
     if (this.foreignTurnId !== null) open.add(this.foreignTurnId);
-    for (const turnId of open) if (turnId !== active) await this.endMissedTurn(turnId);
+    const agentClosed = agent.status === "closed";
+    for (const turnId of open) if (turnId !== active) await this.endMissedTurn(turnId, agentClosed);
     if (active !== null && !this.seenTurns.has(active) && !this.endedTurns.has(active)) {
       // Running, with nothing on its timeline yet.
-      for (const turnId of this.openTurns()) if (turnId !== active) await this.endMissedTurn(turnId);
+      for (const turnId of this.openTurns()) if (turnId !== active) await this.endMissedTurn(turnId, agentClosed);
       await this.startMissedTurn(active, false);
     }
 
