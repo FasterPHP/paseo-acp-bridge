@@ -42,7 +42,7 @@ describe.skipIf(!gate.enabled)(`adapter contract against a scratch daemon${gate.
 
   test("identity: serverId and version from server_info, connected", () => {
     expect(connection.serverId()).toBe(daemon.serverId ?? null);
-    expect(connection.serverVersion()).toBe("0.18.1");
+    expect(connection.serverVersion()).toBe("0.20.3");
     expect(connection.connectionState()).toEqual({ status: "connected" });
   });
 
