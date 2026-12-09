@@ -56,7 +56,7 @@ describe("Current session handover", () => {
 
   test("Without a workspace flag the steps end with the hint; the flags are carried into both commands", async () => {
     const plain = await current(["--provider", "claude"], claudeEnv());
-    expect(plain.out).toContain("     Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.\n");
+    expect(plain.out).toContain("\nAdd --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.\n");
     expect(plain.out.indexOf("Add --new-workspace")).toBeGreaterThan(plain.out.indexOf("import --latest"));
     expect(plain.out.indexOf("Add --new-workspace")).toBeLessThan(plain.out.indexOf("It then shows"));
     const fresh = await current(["--provider", "claude", "--new-workspace"], claudeEnv());
@@ -87,7 +87,7 @@ describe("Current session handover", () => {
         "  2. In a terminal, run:",
         "     paseo-acp-bridge import abc --provider claude --cwd /tmp/w",
         "     (or, from /tmp/w: paseo-acp-bridge import --latest --provider claude)",
-        "     Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.",
+        "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.",
         "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",
         "Do not run the import before exiting: importing an open session forks it.",
         "",

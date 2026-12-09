@@ -77,7 +77,7 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
       if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidate.provider, undefined, workspace)})`);
     }
   }
-  if (workspace === undefined) lines.push(`     ${WORKSPACE_HINT}`);
+  if (workspace === undefined) lines.push(WORKSPACE_HINT);
   if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
     "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",
