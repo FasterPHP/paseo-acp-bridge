@@ -1,0 +1,3 @@
+# Written by paseo-acp-bridge install-skill {{version}}. Remove with: paseo-acp-bridge install-skill --uninstall
+policy:
+  allow_implicit_invocation: false

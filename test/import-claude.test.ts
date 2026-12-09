@@ -35,7 +35,16 @@ async function exitedPid(): Promise<number> {
   return child.pid!;
 }
 
-beforeEach(() => rmSync(join(home, ".claude"), { recursive: true, force: true }));
+/** The session's transcript in a config directory's store: the session's files are on this machine. */
+function transcript(configDir = join(home, ".claude")): void {
+  mkdirSync(join(configDir, "projects", "-tmp-w"), { recursive: true });
+  writeFileSync(join(configDir, "projects", "-tmp-w", `${SESSION}.jsonl`), "");
+}
+
+beforeEach(() => {
+  rmSync(join(home, ".claude"), { recursive: true, force: true });
+  transcript();
+});
 afterEach(() => {
   for (const child of children.splice(0)) child.kill();
 });
@@ -80,6 +89,22 @@ describe("Claude sessions checked from Claude Code's session files", () => {
     expect(await checkOpenSession("claude", SESSION, context())).toEqual({ state: "not_open" });
   });
 
+  test("No transcript on this machine: unknown, naming the store, never not_open (Claude Code in a container)", async () => {
+    rmSync(join(home, ".claude"), { recursive: true, force: true });
+    const empty = await checkOpenSession("claude", SESSION, context());
+    expect(empty).toEqual({
+      state: "unknown",
+      reason: `This session's files are not on this machine (no transcript under ${join(home, ".claude", "projects")}), so the bridge cannot tell whether Claude Code still has it open; make sure it has ended.`,
+    });
+    // Another session's transcript does not count; a session file of a dead process does not make it local.
+    mkdirSync(join(home, ".claude", "projects", "-tmp-w"), { recursive: true });
+    writeFileSync(join(home, ".claude", "projects", "-tmp-w", "another.jsonl"), "");
+    expect((await checkOpenSession("claude", SESSION, context())).state).toBe("unknown");
+    // With the transcript here and nothing holding it: not_open.
+    transcript();
+    expect(await checkOpenSession("claude", SESSION, context())).toEqual({ state: "not_open" });
+  });
+
   test.skipIf(!linux)("CLAUDE_CONFIG_DIR is read when set, and ~/.claude is not", async () => {
     const custom = join(home, "claude-config");
     const child = liveChild();
@@ -87,6 +112,8 @@ describe("Claude sessions checked from Claude Code's session files", () => {
     expect(claudeConfigDir({ HOME: home, CLAUDE_CONFIG_DIR: custom })).toBe(custom);
     expect((await checkOpenSession("claude", SESSION, { env: { HOME: home, CLAUDE_CONFIG_DIR: custom } })).state).toBe("open");
     expect((await checkOpenSession("claude", SESSION, context())).state).toBe("not_open");
+    // The transcript is looked for under the same configuration directory.
+    expect((await checkOpenSession("claude", SESSION, { env: { HOME: home, CLAUDE_CONFIG_DIR: join(home, "nowhere") } })).state).toBe("unknown");
     rmSync(custom, { recursive: true, force: true });
   });
 

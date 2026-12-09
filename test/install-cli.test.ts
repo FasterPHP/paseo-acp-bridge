@@ -125,7 +125,7 @@ describe("--version and --help", () => {
     expect(run.exitCode).toBe(0);
     const text = run.stdout.toString();
     for (const option of ["--provider", "--host", "--home", "--workspace", "--debug", "--version"]) expect(text).toContain(option);
-    expect(text).toContain("import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]");
+    expect(text).toContain("import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-workspace | --workspace <name>] [--yes] [--json]");
   });
 });
 

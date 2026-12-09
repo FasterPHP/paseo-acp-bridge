@@ -2,7 +2,9 @@
 // an open session and the outcomes, with the daemon's connection replaced by a fake that records
 // what is sent to Paseo.
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { providerHint } from "../src/import/command.ts";
 import { checkOpenSession, importQuestion, importSession, runImportCommand, withRows, type ImportCommandIo, type OpenCheck } from "../src/import/index.ts";
 import type { PaseoConnection } from "../src/paseo-adapter.ts";
 import { tempDir } from "./bridge-process.ts";
@@ -189,5 +191,136 @@ describe("the import question read from a stream", () => {
     const reply = askLine("Import? [y/N] ", input, new PassThrough());
     input.end();
     expect(await reply).toBe("");
+  });
+});
+
+describe("Provider the daemon refuses", () => {
+  const unknown = "Unknown provider 'claude'. Configured providers: claude-acp, codex.";
+  function hint(providers: Record<string, unknown>, message: string): string {
+    const home = tempDir("paseo-hint");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ agents: { providers } }));
+    return providerHint("claude", { kind: "home", home, isDefault: false, source: "option" }, new Error(message));
+  }
+
+  test("one other candidate is suggested after the daemon's own text", () => {
+    expect(hint({ claude: { enabled: false }, "claude-acp": { extends: "acp", command: ["claude-agent-acp"] } }, unknown)).toBe(". Pass --provider claude-acp.");
+  });
+
+  test("a disabled provider with several candidates lists them", () => {
+    expect(hint({ claude: { enabled: false }, a: { extends: "claude" }, b: { extends: "claude" } }, "Provider 'claude' is disabled")).toBe(". Pass --provider with one of: a, b.");
+  });
+
+  test("no hint without another candidate or for another failure", () => {
+    expect(hint({ claude: { enabled: false } }, unknown)).toBe("");
+    expect(hint({ "claude-acp": { extends: "claude" } }, "Session not found")).toBe("");
+  });
+
+  test("the command keeps the daemon's text, adds the hint, exits 1 and imports nothing; a remote target gets no hint", async () => {
+    const fake = fakeConnection(async () => { throw new Error(unknown); });
+    const t = terminal(null);
+    const code = await runImportCommand(["abc", "--provider", "claude", "--yes"], t.io, env(), { connect: async () => fake.connection });
+    expect(code).toBe(1);
+    expect(t.out).toEqual([]);
+    expect(t.err.join("")).toContain("Configured providers: claude-acp, codex.");
+    expect(t.err.join("")).not.toContain("Pass --provider");
+  });
+});
+
+describe("Workspace choice", () => {
+  /** A connection with a workspace list, recording what is created and imported. */
+  function withWorkspaces(entries: { id: string; name: string; title?: string | null; projectRootPath: string; workspaceDirectory?: string }[]) {
+    const created: unknown[] = [];
+    const imports: Record<string, unknown>[] = [];
+    const connection = {
+      api: {
+        workspaces: {
+          list: async () => ({ entries, pageInfo: { hasMore: false, nextCursor: null } }),
+          create: async (input: unknown) => {
+            created.push(input);
+            return { id: "wks_new" };
+          },
+        },
+      },
+      importAgent: async (input: Record<string, unknown>) => {
+        imports.push(input);
+        return { id: "new-id" };
+      },
+      serverId: () => "srv",
+      serverVersion: () => "0.18.1",
+      connectionState: () => ({ status: "connected" }),
+      subscribeConnectionStatus: () => () => undefined,
+      close: async () => undefined,
+    } as unknown as PaseoConnection;
+    return { connection, created, imports };
+  }
+  const known = [
+    { id: "wks_a", name: "app", projectRootPath: "/w/app", workspaceDirectory: "/w/app" },
+    { id: "wks_b", name: "lib", title: "The library", projectRootPath: "/w/lib", workspaceDirectory: "/w/lib" },
+    { id: "wks_c", name: "dup", projectRootPath: "/w/d1", workspaceDirectory: "/w/d1" },
+    { id: "wks_d", name: "dup", projectRootPath: "/w/d2", workspaceDirectory: "/w/d2" },
+  ];
+  const go = async (argv: string[], answer: string | null = null) => {
+    const t = terminal(answer);
+    const fake = withWorkspaces(known);
+    const code = await runImportCommand(["s1", "--provider", "fake", "--yes", ...argv], t.io, env(), { connect: async () => fake.connection });
+    return { code, err: t.err.join(""), out: t.out.join(""), ...fake };
+  };
+
+  test("--new-workspace creates a workspace in the import folder and imports into it", async () => {
+    const r = await go(["--new-workspace", "--cwd", "/w/app"]);
+    expect(r.code).toBe(0);
+    expect(r.created).toEqual([{ source: { kind: "directory", path: "/w/app" } }]);
+    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app", workspaceId: "wks_new" }]);
+  });
+
+  test("--workspace joins by name, by title and by host path, when the workspace is at the import's directory", async () => {
+    for (const [value, id, cwd] of [["app", "wks_a", "/w/app"], ["The library", "wks_b", "/w/lib"], ["/w/lib/", "wks_b", "/w/lib"]] as const) {
+      const r = await go(["--workspace", value, "--cwd", cwd]);
+      expect(r.code).toBe(0);
+      expect(r.created).toEqual([]);
+      expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd, workspaceId: id }]);
+    }
+  });
+
+  test("--workspace at another directory is refused with the reason, before anything is imported", async () => {
+    const r = await go(["--workspace", "app", "--cwd", "/tmp/x"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Workspace app is at /w/app, but the session's directory is /tmp/x; Paseo joins an import only to a workspace of the session's own directory. Use --new-workspace, or a workspace at /tmp/x");
+    expect(r.imports).toEqual([]);
+  });
+
+  test("an unknown or ambiguous --workspace exits 1 before the question and imports nothing", async () => {
+    const unknown = await go(["--workspace", "nope"]);
+    expect(unknown.code).toBe(1);
+    expect(unknown.err).toContain("has no workspace named or titled nope, or at that path; its workspaces: app (/w/app), lib (/w/lib), dup (/w/d1), dup (/w/d2)");
+    const ambiguous = await go(["--workspace", "dup"]);
+    expect(ambiguous.code).toBe(1);
+    expect(ambiguous.err).toContain("has more than one workspace named, titled or at dup: dup (/w/d1, wks_c), dup (/w/d2, wks_d)");
+    expect(unknown.imports.concat(ambiguous.imports)).toEqual([]);
+    expect(unknown.created.concat(ambiguous.created)).toEqual([]);
+  });
+
+  test("no flag leaves the import as it was: no workspaceId, no workspace made", async () => {
+    const r = await go(["--cwd", "/w/app"]);
+    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app" }]);
+    expect(r.created).toEqual([]);
+  });
+
+  test("--latest and an ID take the flags the same way; the two flags together are a usage error", async () => {
+    const t = terminal(null);
+    const code = await runImportCommand(["s1", "--provider", "fake", "--new-workspace", "--workspace", "app"], t.io, env());
+    expect(code).toBe(2);
+    expect(t.err.join("")).toContain("`--new-workspace` and `--workspace` cannot be used together");
+    for (const argv of [["--workspace"], ["--workspace="], ["--new-workspace=1"]]) {
+      const u = terminal(null);
+      expect(await runImportCommand(["s1", "--provider", "fake", ...argv], u.io, env())).toBe(2);
+    }
+  });
+
+  test("_paseo/import's request shape: a join and a new workspace reach importSession", async () => {
+    const fake = withWorkspaces(known);
+    await importSession(fake.connection, { provider: "fake", sessionId: "s1", cwd: "/w/app", workspace: { kind: "join", id: "wks_b" } }, { target: "t" });
+    await importSession(fake.connection, { provider: "fake", sessionId: "s2", cwd: "/w/app", workspace: { kind: "new" } }, { target: "t" });
+    expect(fake.imports.map((i) => i.workspaceId)).toEqual(["wks_b", "wks_new"]);
   });
 });

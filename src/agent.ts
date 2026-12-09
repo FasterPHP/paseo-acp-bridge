@@ -145,12 +145,17 @@ export function startBridge(options: BridgeOptions): Bridge {
       if (method === PROVIDERS_LIST_METHOD && handler.listProviders) return needsDaemon(method, () => handler.listProviders!(context));
       if (method === WORKSPACES_LIST_METHOD && handler.listWorkspaces) return needsDaemon(method, () => handler.listWorkspaces!(context));
       if (method === IMPORT_METHOD) {
-        const { provider, sessionId, cwd } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown };
+        const { provider, sessionId, cwd, workspaceId, newWorkspace } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown; workspaceId?: unknown; newWorkspace?: unknown };
         if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
           throw RequestError.invalidParams(undefined, "`_paseo/import` needs provider, sessionId and cwd, all strings");
         }
+        if ((workspaceId !== undefined && (typeof workspaceId !== "string" || workspaceId === "")) || (newWorkspace !== undefined && typeof newWorkspace !== "boolean")) {
+          throw RequestError.invalidParams(undefined, "`_paseo/import`: workspaceId is a non-empty string and newWorkspace a boolean");
+        }
+        if (workspaceId !== undefined && newWorkspace === true) throw RequestError.invalidParams(undefined, "`_paseo/import` takes workspaceId or newWorkspace, not both");
+        const workspace = newWorkspace === true ? ({ kind: "new" } as const) : workspaceId !== undefined ? ({ kind: "join", id: workspaceId as string } as const) : undefined;
         // Confirming the import is the caller's duty: the method never asks.
-        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd }, { target: describeTarget(daemon.target) })) }));
+        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd, ...(workspace !== undefined ? { workspace } : {}) }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
       }
       throw RequestError.methodNotFound(method);
     },

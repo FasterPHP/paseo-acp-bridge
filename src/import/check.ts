@@ -13,10 +13,13 @@
 
 import { makeClaudeRow } from "./claude.ts";
 import { makeCodexRow } from "./codex.ts";
+import { harnessOf } from "./provider-config.ts";
 
 /** What a row needs: the environment it reads (`HOME`, `CLAUDE_CONFIG_DIR`, ...), never a client's data. */
 export interface CheckContext {
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The local Paseo home, whose configuration maps a custom provider (`claude-acp`) to its harness's row. */
+  readonly paseoHome?: string;
 }
 
 /** The answer of a check. */
@@ -43,7 +46,11 @@ export function providersWithRows(): string[] {
  * fails, give `unknown` with a reason.
  */
 export async function checkOpenSession(provider: string, sessionId: string, context: CheckContext = { env: process.env }): Promise<OpenCheck> {
-  const row = Object.hasOwn(ROWS, provider) ? ROWS[provider] : undefined;
+  let row = Object.hasOwn(ROWS, provider) ? ROWS[provider] : undefined;
+  if (row === undefined && context.paseoHome !== undefined) {
+    const harness = harnessOf(provider, context.paseoHome);
+    if (harness !== undefined && Object.hasOwn(ROWS, harness)) row = ROWS[harness];
+  }
   if (row === undefined) {
     return { state: "unknown", reason: `The bridge cannot tell whether ${provider} still has this session open; make sure it is closed before you import it.` };
   }

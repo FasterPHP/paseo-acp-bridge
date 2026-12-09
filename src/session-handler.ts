@@ -58,7 +58,7 @@ import {
 import { bridgeError } from "./errors.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
-import { matchWorkspace, planWorkspaces, workspaceEntry, workspaceLabel, workspaceOptionOf, workspaceRequiredMessage, type NewFolder, type WorkspaceChoice, type WorkspaceEntry } from "./workspaces.ts";
+import { listAllWorkspaces, matchWorkspace, planWorkspaces, workspaceEntry, workspaceLabel, workspaceOptionOf, workspaceRequiredMessage, type NewFolder, type WorkspaceChoice, type WorkspaceEntry } from "./workspaces.ts";
 
 /** Agents per `agents.list` page when `PASEO_ACP_BRIDGE_PAGE_LIMIT` is not set, and the most daemon pages one `session/list` reads. */
 export const LIST_PAGE_LIMIT = 200;
@@ -335,21 +335,8 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
   }
 
   /** Every workspace the daemon has, page by page. */
-  async function allWorkspaces(connection: PaseoConnection): Promise<WorkspaceEntry[]> {
-    const out: WorkspaceEntry[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 50; page++) {
-      const result = await connection.api.workspaces.list({ sort: [{ key: "name", direction: "asc" }], page: { limit: 200, ...(cursor ? { cursor } : {}) } });
-      for (const workspace of result.entries) {
-        const entry = workspaceEntry(workspace);
-        out.push(entry);
-        stateOf(connection).workspaceInfo.set(entry.id, Promise.resolve(entry));
-      }
-      const next = (result.pageInfo as { hasMore?: boolean; nextCursor?: string | null }).nextCursor;
-      if (!(result.pageInfo as { hasMore?: boolean }).hasMore || !next) break;
-      cursor = next;
-    }
-    return out;
+  function allWorkspaces(connection: PaseoConnection): Promise<WorkspaceEntry[]> {
+    return listAllWorkspaces(connection.api, (entry) => void stateOf(connection).workspaceInfo.set(entry.id, Promise.resolve(entry)));
   }
 
   function pendingWorkspace(entry: PendingSession): WorkspaceChoice {

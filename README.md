@@ -87,7 +87,8 @@ A daemon on another machine needs a folder for each new session, since a directo
 
 ```sh
 paseo-acp-bridge [--provider <id>] [--home <dir> | --host <host>] [--workspace <name or path>] [--workspaces all|folder] [--debug]
-paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]
+paseo-acp-bridge import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-workspace | --workspace <name>] [--yes] [--json]
+paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]
 paseo-acp-bridge --version | --help
 ```
 
@@ -136,15 +137,97 @@ A Paseo daemon groups agents by workspace (a directory on its host). A target is
 
 ### Importing a session
 
-`paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` brings a session of a provider's own store (one made by running that provider's agent directly) into Paseo and prints `Imported session <id> from <provider> as Paseo agent <agent id>` (with `--json`, `{ "sessionId": ..., "check": ... }`), after which `session/load` opens the new agent with the imported history. It first checks whether the provider's program still has the session open and refuses if so (`session_open`: stop it there first); where the bridge cannot tell, it says so in the question. On a terminal it asks before importing; `--yes` skips the question, and without a terminal and without `--yes` it refuses. The same import is the extension method `_paseo/import { provider, sessionId, cwd }`, which never asks: confirming is the caller's duty. It answers `{ sessionId, check }`.
+`paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>] [--yes] [--json]` (or `--latest` or `--current` in place of the ID, see [Moving a session to Paseo](#moving-a-session-to-paseo)) brings a session of a provider's own store (one made by running that provider's agent directly) into Paseo and prints `Imported session <id> from <provider> as Paseo agent <agent id>` (with `--json`, `{ "sessionId": ..., "check": ... }`), after which `session/load` opens the new agent with the imported history. It first checks whether the provider's program still has the session open and refuses if so (`session_open`: stop it there first); where the bridge cannot tell, it says so in the question. On a terminal it asks before importing; `--yes` skips the question, and without a terminal and without `--yes` it refuses. The same import is the extension method `_paseo/import { provider, sessionId, cwd }`, which never asks: confirming is the caller's duty. It answers `{ sessionId, check }`.
 
 #### Moving a session from another ACP client
+
+(For a harness run directly in its own terminal, see [Moving a session to Paseo](#moving-a-session-to-paseo), which also describes `import --latest` and the `move-to-paseo` skill.)
 
 To carry on in Paseo a session you started directly with an ACP client (Zed, JetBrains, acp-tui running the harness itself):
 
 1. End the session in that client: close its thread or terminal, so the provider's program no longer has it open (the import refuses with `session_open` otherwise). In Zed, close the agent thread.
 2. Run `paseo-acp-bridge import <session id> --provider <p>`, for example `--provider claude` or `--provider codex`, from the session's folder (or with `--cwd <dir>`). Answer the question, or pass `--yes`.
 3. In the client, open the session from the bridge's entry (`Paseo` in the examples above): it appears in the session list with its history, ready to continue, and Paseo Desktop and the app show it too.
+
+### Moving a session to Paseo
+
+To carry on in Paseo a session you started by running a harness directly (Claude Code, Codex, OpenCode or Auggie in its own terminal UI), end it there and import it. The bridge can print the exact command for you from inside the harness, through a skill, or you can type it yourself. (For a session started in an ACP client such as Zed or JetBrains, see the walkthrough above.)
+
+The import is never automatic: the skill only prints a command, and you run it after the harness has exited. Importing a session that is still open forks it, so the bridge refuses where it can tell (`session_open`), and the skill never runs the import itself.
+
+#### The `move-to-paseo` skill
+
+```sh
+paseo-acp-bridge install-skill [--yes] [--uninstall] [--json]
+```
+
+`install-skill` is opt-in: neither the npm install nor `install-cli` runs it. It lists what it will do and asks `Install the move-to-paseo skill? [y/N]` (`--yes` skips the question; without a terminal and without `--yes` it refuses and changes nothing). It writes:
+
+- `~/.agents/skills/move-to-paseo/SKILL.md`, which Codex, OpenCode and Auggie read themselves;
+- `~/.agents/skills/move-to-paseo/agents/openai.yaml`, which makes the skill user-only in Codex (`allow_implicit_invocation: false`);
+- a symbolic link `move-to-paseo` in `skills/` inside Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`), because Claude Code does not read `~/.agents/skills`. There is no link when that directory does not exist.
+
+It never changes or removes a file or link it did not write (it recognises its own files by a marker comment, and its link by where it points); such a path is reported as skipped. Running it again after an upgrade refreshes the skill's text. `install-skill --uninstall` removes its own links and files after the same question, and nothing else.
+
+The skill runs one command, `paseo-acp-bridge import --current --provider <provider>`, and shows its output. That prints the session's ID and directory where the harness's environment gives them, and the command to run after exiting, for example:
+
+```text
+To move this Claude Code session to Paseo:
+  1. Exit Claude Code.
+  2. In a terminal, run:
+     paseo-acp-bridge import 0b6c...e1 --provider claude --cwd /home/me/project
+     (or, from /home/me/project: paseo-acp-bridge import --latest --provider claude)
+Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.
+It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).
+Do not run the import before exiting: importing an open session forks it.
+```
+
+`--current` connects to nothing and needs no daemon, so it works inside a harness's sandbox. It accepts no `--yes`.
+
+#### Without the skill
+
+Exit the harness first, so it no longer has the session open, then run one of:
+
+```sh
+paseo-acp-bridge import --latest --provider <p>      # in the session's directory
+paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>]
+```
+
+`--latest` picks the newest session of the directory (`--cwd`, else the current directory) in the provider's own store that is not open, names it in the question (its ID, when it was last active and the start of its first prompt) and imports it after you confirm; with `--yes` it does not ask. It reads only the provider's own files. Where it finds no session it says so and asks for an ID. Either form then offers the same question as `import <session id>`.
+
+**Which workspace.** By default Paseo puts the imported agent in the directory's existing workspace. `--new-workspace` creates a new workspace in the import directory (after `--cwd`, or the git root for Auggie) and imports into it; `--workspace <name>` joins an existing workspace of that same directory (Paseo refuses one of another folder, and the bridge says so first), matched by name, then title, then host path as the bridge's own `--workspace` option does (a name that matches none or several is refused before anything is imported). The two cannot be combined, and both work with `--latest`. `--current` carries whichever you give into the commands it prints, and with neither it adds a line saying so. The extension method `_paseo/import` takes the same choice as `newWorkspace: true` or `workspaceId: "<id>"`.
+
+After the import the session is a Paseo agent with the imported history (with its own new agent ID): it shows in Paseo Desktop, in the phone app and, through the bridge, in any ACP client's session list.
+
+#### Per harness
+
+**Claude Code.** Type `/move-to-paseo`. Without the skill, exit Claude Code (`/exit` or Ctrl+D), then `paseo-acp-bridge import --latest --provider claude` in the session's directory, or `import <id> --provider claude` with the session's ID (`/status`, or Claude Code's resume list). Only you can start the skill: it is set so that Claude Code's model cannot run it on its own.
+
+**Codex.** Type `$move-to-paseo` (Codex names skills with `$`). Without the skill, exit Codex, then `import --latest --provider codex` in the session's directory, or `import <thread id> --provider codex`; the thread ID is the session ID Codex shows when it starts and when you resume.
+
+**OpenCode.** OpenCode's own terminal UI (2.4.5) lists no skills in its slash menu (`/move-to-paseo` gives "No matching commands"), so ask the model in plain words to use the move-to-paseo skill; in ACP clients OpenCode lists skills as commands. Without the skill, exit OpenCode, then `import --latest --provider opencode`, or `import ses_... --provider opencode` with the session's ID. OpenCode 2 keeps a background service that holds the session after the terminal UI closes: make sure the session is not still in use (stop the service, or the import may fork a session OpenCode still has open); the bridge cannot always tell. With Paseo 0.19.3 an imported OpenCode session appears in Paseo under its own title but shows none of its earlier messages, so the conversation carries on without its history on screen.
+
+**Auggie.** Type `/` and pick `skill:move-to-paseo` from the list (typing `skill:move` alone shows nothing in Auggie 1.2.3). Auggie also reads `~/.claude/skills`, so with the Claude Code link it reports `move-to-paseo` under "Skill conflicts" at start-up, as it does for any skill in both places; this is harmless. Auggie's environment does not name the session, so the skill's output is the `--latest` line, never an ID. Two things are needed for the import. Paseo must have a provider named `auggie` that runs the installed Auggie (its own catalogue pins an older version), for example this in `~/.paseo/config.json`, applied with `paseo reload`:
+
+```json
+{ "agents": { "providers": { "auggie": { "extends": "acp", "label": "Auggie", "command": ["auggie", "--acp"] } } } }
+```
+
+And Auggie keys its sessions by the git root of the directory it was started in (else by the directory), so the import needs that root as its directory: `--latest` finds and passes it, and the printed command names it. If you type an ID yourself, pass the root as `--cwd`. Without the skill: exit Auggie, then `paseo-acp-bridge import --latest --provider auggie` from inside the repository.
+
+**Any other harness.** The skill, `--current` and `--latest` know the four above only. For another harness whose sessions Paseo can import, exit it and run `paseo-acp-bridge import <session id> --provider <its Paseo provider ID> --cwd <dir>` with the ID and directory the harness shows. Where Paseo cannot import a harness's sessions, `--current` says so and gives the alternative, instead of steps.
+
+#### Custom providers and the provider ID
+
+Paseo may run a harness under another provider ID than its standard one: a provider that `extends` `claude`, or an `acp` provider running the harness's ACP adapter (`claude-agent-acp`, `codex-acp`, `auggie --acp`, `opencode acp`). `--current` reads Paseo's own configuration (`$PASEO_HOME/config.json`, else `~/.paseo/config.json`, read-only, and only for a local daemon) to pick the provider ID the printed command should use: with one candidate it uses it, with several it prints one command per provider, custom providers first in the configuration's order (headed `[<id>: <label>]`, or `[<id>]` with no label) and the built-in one last (`[claude: built in, if installed where Paseo runs]`, or `[claude: built in]` when the configuration names it), each followed by its `--latest` alternative, and with none (or a remote daemon) it uses the standard ID. The same reading lets `import` treat such a provider as its harness when it checks whether a session is open. If you name a provider the daemon does not have or has disabled, the daemon's own error lists what is configured, and the bridge adds `Pass --provider <x>.` with the candidates.
+
+#### Harnesses run in a container
+
+If a harness runs inside a container (a wrapper script, a development container), closing the terminal tab may leave the harness, and so the session, still open inside the container, and the bridge on the host cannot see it. Exit the harness itself (`/exit` or Ctrl+D) and wait for it to finish before importing. The bridge reads the harness's own files (for `--latest` and the open-session check) where the bridge runs. When the harness keeps its sessions inside the container and the bridge runs on the host, `--latest` finds nothing there and the check cannot tell whether the session is open, so use the command `/move-to-paseo` prints, which names the session's ID and needs only the daemon; Paseo's provider must then see the same store as the harness (for example, Paseo runs that harness in the same container).
+
+#### Paseo's own `paseo-handoff` skill
+
+Paseo's `paseo-handoff` skill hands a task to another Paseo agent and needs Paseo's MCP tools, which a harness run directly does not have. It is not a way to move a direct session; use the steps above.
 
 ### Known limits
 

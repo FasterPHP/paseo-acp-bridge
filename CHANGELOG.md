@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Moving a harness's session to Paseo
+
+- `paseo-acp-bridge import --current --provider <p>`, run inside a harness, imports nothing and needs no daemon: it finds the session's ID and directory from the harness's environment and files (Claude Code, Codex and OpenCode; Auggie names no session, so it gives the `--latest` line) and prints the command to run after exiting. `--yes` is refused with it, since importing an open session forks it.
+- `paseo-acp-bridge import --latest --provider <p> [--cwd <dir>]` picks the newest session of the directory in the provider's own store that is not open (Claude Code, Codex, OpenCode and Auggie; Auggie by its git root), names it in the question and imports it as `import <session id>` does.
+- The provider ID comes from Paseo's own configuration (`$PASEO_HOME/config.json`, read-only, local daemons only): a provider that extends the harness's built-in provider, or an `acp` provider running its adapter, is used in the printed command (one command per provider when there are several). When the daemon refuses a provider as unknown or disabled, the bridge shows its reason and adds `Pass --provider <x>.` with those candidates.
+- The check for an open session maps such a custom provider (for example `claude-acp`) to its harness's row instead of answering `unknown`.
+- `paseo-acp-bridge install-skill [--yes] [--uninstall]` installs the `move-to-paseo` skill: `~/.agents/skills/move-to-paseo/SKILL.md`, Codex's user-only policy beside it, and a link from Claude Code's skills directory when it exists. It lists its actions and asks first, never overwrites a file or link it did not write, and `--uninstall` undoes it. Nothing installs it automatically.
+- The `move-to-paseo` skill (`/move-to-paseo` in Claude Code and OpenCode, `$move-to-paseo` in Codex, `skill:move-to-paseo` in Auggie) runs `import --current` and shows its output; it never imports.
+- `import` takes `--new-workspace` (a new workspace in the import directory, where Paseo would otherwise use the directory's existing one) or `--workspace <name, title or host path>` (join an existing workspace of that directory, as Paseo allows nothing else; unknown, ambiguous or of another directory is refused before anything is imported). The two are mutually exclusive, both work with `--latest`, and `--current` carries them into the commands it prints, or suggests them when neither is given. `_paseo/import` accepts `newWorkspace` or `workspaceId`.
+- The README has a section "Moving a session to Paseo" with the skill, the steps without it, and a note for each harness.
+
+### Fixes
+
+- The checks for an open Claude Code or Codex session answer `unknown`, naming what is missing, instead of `not_open` when the session's files are not on the machine the bridge runs on (a harness in a container without a shared configuration directory, or on another machine), so such a session is no longer imported as if it had ended.
+- The check for an open Codex session no longer answers `not_open` for a live thread on btrfs, where `stat` reports the subvolume's device and `/proc/locks` the filesystem's. When only the inode matches, the holder is confirmed by its open descriptor on the lock file, and the answer is `unknown` (with the reason) when that cannot be read.
+
 ## 0.2.1
 
 - Releases are published to npm from GitHub Actions (the `publish` workflow, started by hand from the release tag) through npm's trusted publishing, with provenance and no stored token.

@@ -5,8 +5,9 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { checkOpenSession, providersWithRows } from "../src/import/index.ts";
-import { codexLockPath, makeCodexRow, parseProcLocks } from "../src/import/codex.ts";
+import { codexLockPath, holderFromProcLocks, makeCodexRow, parseProcLocks } from "../src/import/codex.ts";
 
 const linux = process.platform === "linux";
 const hasFlock = linux && spawnSync("flock", ["--version"]).status === 0;
@@ -28,6 +29,14 @@ afterEach(() => {
   }
   rmSync(codexHome, { recursive: true, force: true });
 });
+
+/** The thread in this machine's Codex store, so the session's files are here. */
+function seedThread(): void {
+  const db = new Database(join(codexHome, "state_5.sqlite"));
+  db.run("CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, cwd TEXT)");
+  db.run("INSERT OR REPLACE INTO threads (id, cwd) VALUES (?, ?)", [SESSION, "/tmp/w"]);
+  db.close();
+}
 
 /** Holds an exclusive flock on the lock file from a child (cwd /) until killed; resolves when it holds it. */
 async function holder(): Promise<ChildProcess> {
@@ -54,6 +63,7 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
   });
 
   test.skipIf(!hasFlock)("held, then killed, then removed: open with pid and cwd, then not_open (stale), then not_open", async () => {
+    seedThread();
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
     writeFileSync(lockFile(), "");
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
@@ -68,10 +78,37 @@ describe("Codex sessions checked from Codex's thread writer lock", () => {
     expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
   });
 
+  test("a thread that is not in this machine's store and has no lock file is unknown, never not_open (Codex in a container)", async () => {
+    const result = await checkOpenSession("codex", SESSION, context());
+    expect(result).toEqual({
+      state: "unknown",
+      reason: `This session's files are not on this machine (no thread ${SESSION} in ${join(codexHome, "state_5.sqlite")}, no lock file), so the bridge cannot tell whether Codex still has it open; make sure it has ended.`,
+    });
+    // A store holding other threads only is the same.
+    const db = new Database(join(codexHome, "state_5.sqlite"));
+    db.run("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT)");
+    db.run("INSERT INTO threads (id, cwd) VALUES ('other', '/x')");
+    db.close();
+    expect((await checkOpenSession("codex", SESSION, context())).state).toBe("unknown");
+    seedThread();
+    expect(await checkOpenSession("codex", SESSION, context())).toEqual({ state: "not_open" });
+  });
+
   test("/proc/locks lines are matched by inode and device, and waiting requests are skipped", () => {
     const text = ["1: FLOCK  ADVISORY  WRITE 4242 08:01:777 0 EOF", "2: -> FLOCK  ADVISORY  WRITE 9 08:01:777 0 EOF", "3: FLOCK  ADVISORY  WRITE 55 08:01:778 0 EOF", "4: POSIX  ADVISORY  WRITE 66 08:01:777 0 EOF", "5: FLOCK  ADVISORY  WRITE 77 00:2a:777 0 EOF"].join("\n");
     expect(parseProcLocks(text, 777, 8, 1)).toEqual([4242]);
     expect(parseProcLocks(text, 777, 0, 42)).toEqual([77]);
+  });
+
+  test("same inode on another device (btrfs): confirmed by the holder's open descriptor, else unknown, else none", () => {
+    const text = ["1: FLOCK  ADVISORY  WRITE 4242 00:20:777 0 EOF", "2: FLOCK  ADVISORY  WRITE 55 00:20:778 0 EOF"].join("\n");
+    const run = (fdOpen: (pid: number, path: string) => boolean | null, input = text) => holderFromProcLocks(input, 777, 0, 0x3a, "/h/.codex/thread-writer-locks/s.lock", fdOpen);
+    expect(run((pid, path) => pid === 4242 && path === "/h/.codex/thread-writer-locks/s.lock")).toEqual({ kind: "held", pid: 4242 });
+    expect(run(() => null).kind).toBe("hidden");
+    expect(run(() => false)).toEqual({ kind: "none" });
+    expect(run(() => true, "1: FLOCK  ADVISORY  WRITE 0 00:20:777 0 EOF").kind).toBe("hidden");
+    expect(run(() => true, text.replace("777", "999").replace("778", "999"))).toEqual({ kind: "none" });
+    expect(holderFromProcLocks("1: FLOCK  ADVISORY  WRITE 9 00:3a:777 0 EOF", 777, 0, 0x3a, "/x", () => null)).toEqual({ kind: "held", pid: 9 });
   });
 
   test("macOS and hidden holders by injection: lsof's pid and cwd, a hidden holder is unknown, no holder is not_open", async () => {
