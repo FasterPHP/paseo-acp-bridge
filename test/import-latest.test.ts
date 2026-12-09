@@ -3,8 +3,8 @@
 // fixture stores built in temporary directories: SQLite files made here, JSON Lines files with
 // placeholder content in the shapes the probes recorded.
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runImportCommand, withHandoverRows, withRows, type HandoverRow, type ImportCommandIo, type OpenCheck } from "../src/import/index.ts";
@@ -12,6 +12,17 @@ import { rowProviderFor } from "../src/import/handover.ts";
 import { auggieSessions, claudeSessions, codexSessions, opencodeSessions, printable, workspaceRoot } from "../src/import/stores.ts";
 import type { PaseoConnection } from "../src/paseo-adapter.ts";
 import { tempDir } from "./bridge-process.ts";
+
+/** Directories made directly under the system temporary directory (outside any git checkout), removed after each test. */
+const outsideTemps: string[] = [];
+function outsideTemp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  outsideTemps.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of outsideTemps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 const root = resolve(import.meta.dir, "..");
 
@@ -141,7 +152,7 @@ describe("Store listing per harness", () => {
 
   test("Auggie: sessions-v2 by workspace root (the git root of the directory), the first user message as the prompt", async () => {
     const home = tempDir("home");
-    const repo = mkdtempSync(join(tmpdir(), "mtp-repo-"));
+    const repo = outsideTemp("mtp-repo-");
     mkdirSync(join(repo, ".git"));
     mkdirSync(join(repo, "sub", "deeper"), { recursive: true });
     expect(workspaceRoot(join(repo, "sub", "deeper"))).toBe(repo);
@@ -155,7 +166,7 @@ describe("Store listing per harness", () => {
   });
 
   test("a directory with no .git is its own workspace root", () => {
-    const dir = mkdtempSync(join(tmpdir(), "mtp-nogit-"));
+    const dir = outsideTemp("mtp-nogit-");
     expect(workspaceRoot(dir)).toBe(dir);
   });
 
@@ -222,7 +233,7 @@ describe("Latest session after exit", () => {
 
   test("Auggie: the workspace root is the cwd of the listing and of the import", async () => {
     const home = tempDir("home");
-    const repo = mkdtempSync(join(tmpdir(), "mtp-repo-"));
+    const repo = outsideTemp("mtp-repo-");
     mkdirSync(join(repo, ".git"));
     mkdirSync(join(repo, "sub"));
     const dashed = `--${repo.replace(/^\//, "").replace(/\//g, "-")}--`;
