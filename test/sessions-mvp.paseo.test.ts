@@ -76,10 +76,10 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const cwd = dir("default-provider");
       const client = await ready();
       const before = await agentIds();
-      const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+      const { sessionId } = await client.agent.request("session/new", { cwd, mcpServers: [] });
       expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(await agentIds()).toEqual(before);
-      expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello lazy" }] })).stopReason).toBe("end_turn");
+      expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hello lazy" }] })).stopReason).toBe("end_turn");
       const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
       expect(agent.provider).toBe("fake");
       expect(agent.cwd).toBe(cwd);
@@ -89,11 +89,11 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       expect(client.agentText(sessionId)).toBe("Fake reply to: hello lazy");
       expect(client.notifications("_paseo/turn").map((n) => n.params as any).filter((p) => p.sessionId === sessionId).map((p) => `${p.state}:${p.origin}`)).toEqual(["started:self", "completed:self"]);
       const other = await ready();
-      await other.connection.loadSession({ sessionId, cwd, mcpServers: [] });
+      await other.agent.request("session/load", { sessionId, cwd, mcpServers: [] });
       expect(other.agentText(sessionId)).toBe("Fake reply to: hello lazy");
       // A new workspace for each new session, as in Paseo Desktop: two sessions in a directory, two workspaces.
-      const second = await client.connection.newSession({ cwd, mcpServers: [] });
-      await client.connection.prompt({ sessionId: second.sessionId, prompt: [{ type: "text", text: "again" }] });
+      const second = await client.agent.request("session/new", { cwd, mcpServers: [] });
+      await client.agent.request("session/prompt", { sessionId: second.sessionId, prompt: [{ type: "text", text: "again" }] });
       const workspaces = (await mobile.api.workspaces.list()).entries.filter((workspace) => workspace.workspaceDirectory === cwd);
       expect(workspaces).toHaveLength(2);
     }, 60_000);
@@ -101,14 +101,14 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
     test("No provider: the first prompt fails with no_provider and lists the available providers; an unknown provider fails session/new", async () => {
       const client = await ready([]);
       const before = await agentIds();
-      const { sessionId } = await client.connection.newSession({ cwd: dir("no-provider"), mcpServers: [] });
-      const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] }));
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("no-provider"), mcpServers: [] });
+      const error = await caught(client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hello" }] }));
       expect(await agentIds()).toEqual(before);
       expect(error.code).toBe(-32603);
       expect(error.data).toEqual({ paseo: { error: "no_provider", target: `127.0.0.1:${daemon.port}` } });
       expect(error.message).toContain("fake");
       expect(error.message).toContain("fake2");
-      const unknown = await caught(client.connection.newSession({ cwd: dir("no-provider"), mcpServers: [], _meta: { paseo: { provider: "nosuch" } } }));
+      const unknown = await caught(client.agent.request("session/new", { cwd: dir("no-provider"), mcpServers: [], _meta: { paseo: { provider: "nosuch" } } }));
       expect(unknown.data).toMatchObject({ paseo: { error: "no_provider" } });
       expect(unknown.message).toContain("nosuch");
     }, 60_000);
@@ -116,7 +116,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
     test("Abandoned thread: session/new and the client leaving leave the agent list as it was", async () => {
       const before = await agentIds();
       const client = await ready();
-      await client.connection.newSession({ cwd: dir("abandoned"), mcpServers: [] });
+      await client.agent.request("session/new", { cwd: dir("abandoned"), mcpServers: [] });
       expect(await client.close()).toBe(0);
       expect(await agentIds()).toEqual(before);
     }, 60_000);
@@ -124,29 +124,29 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
     test("Not listed before the first prompt: a second client neither lists nor loads it (session_not_found)", async () => {
       const cwd = dir("not-listed");
       const client = await ready();
-      const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+      const { sessionId } = await client.agent.request("session/new", { cwd, mcpServers: [] });
       const other = await ready();
-      const listed = await other.connection.listSessions({});
+      const listed = await other.agent.request("session/list", {});
       expect(listed.sessions.some((session) => session.sessionId === sessionId)).toBe(false);
-      const error = await caught(other.connection.loadSession({ sessionId, cwd, mcpServers: [] }));
+      const error = await caught(other.agent.request("session/load", { sessionId, cwd, mcpServers: [] }));
       expect(error.data).toEqual({ paseo: { error: "session_not_found", target: `127.0.0.1:${daemon.port}` } });
       // Its own connection can load it (nothing to replay) before the first prompt.
-      const own = await client.connection.loadSession({ sessionId, cwd, mcpServers: [] });
+      const own = await client.agent.request("session/load", { sessionId, cwd, mcpServers: [] });
       expect((own._meta as any).paseo.status).toBe("new");
     }, 60_000);
 
     test("Provider chosen by the client: _meta.paseo.provider fake2 makes a fake2 agent", async () => {
       const client = await ready();
-      const created = await client.connection.newSession({ cwd: dir("chosen"), mcpServers: [], _meta: { paseo: { provider: "fake2" } } });
+      const created = await client.agent.request("session/new", { cwd: dir("chosen"), mcpServers: [], _meta: { paseo: { provider: "fake2" } } });
       expect((created._meta as any).paseo).toMatchObject({ provider: "fake2", status: "new", runtime: { provider: "fake2", label: "Fake two" } });
-      await client.connection.prompt({ sessionId: created.sessionId, prompt: [{ type: "text", text: "hi" }] });
+      await client.agent.request("session/prompt", { sessionId: created.sessionId, prompt: [{ type: "text", text: "hi" }] });
       expect((await mobile.api.agents.ref(created.sessionId).refresh())!.agent.provider).toBe("fake2");
     }, 60_000);
   });
 
   test("Two providers: _paseo/providers/list names fake and fake2 with labels and models, fake as the default", async () => {
     const client = await ready();
-    const answer = (await client.connection.extMethod("_paseo/providers/list", {})) as { providers: any[] };
+    const answer = (await client.agent.request("_paseo/providers/list", {})) as { providers: any[] };
     const fake = answer.providers.find((entry) => entry.id === "fake");
     const fake2 = answer.providers.find((entry) => entry.id === "fake2");
     expect(fake).toEqual({
@@ -175,7 +175,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
   describe("Config options", () => {
     test("Options of a new session: model with both models and the default selected, thought_level with the two options when that model is current", async () => {
       const client = await ready();
-      const created = await client.connection.newSession({ cwd: dir("options"), mcpServers: [] });
+      const created = await client.agent.request("session/new", { cwd: dir("options"), mcpServers: [] });
       const model = option(created.configOptions, "model");
       expect(model).toMatchObject({ category: "model", type: "select", currentValue: "fake-fast" });
       expect(values(model)).toEqual(["fake-fast", "fake-deep"]);
@@ -185,7 +185,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       expect(created.modes?.availableModes.map((mode) => mode.id)).toEqual(["ask", "code"]);
       // No boolean config options advertised: no auto_accept.
       expect(option(created.configOptions, "auto_accept")).toBeUndefined();
-      const deep = await client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "model", value: "fake-deep" });
+      const deep = await client.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: "model", value: "fake-deep" });
       const thought = option(deep.configOptions, "thought_level");
       expect(thought).toMatchObject({ category: "thought_level", currentValue: "high" });
       expect(values(thought)).toEqual(["low", "high"]);
@@ -193,7 +193,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("Not settable, not offered: no mode or modes for a provider without modes; a thought level no route sets is dropped after the refusal", async () => {
       const client = await ready();
-      const plain = await client.connection.newSession({ cwd: dir("plain"), mcpServers: [], _meta: { paseo: { provider: "fakeplain" } } });
+      const plain = await client.agent.request("session/new", { cwd: dir("plain"), mcpServers: [], _meta: { paseo: { provider: "fakeplain" } } });
       expect(option(plain.configOptions, "mode")).toBeUndefined();
       expect(plain.modes ?? null).toBeNull();
       // Nothing but the bridge's own options, the provider and the session's workspace.
@@ -202,35 +202,35 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       // fakel lists fake-deep's reasoning efforts, but Paseo has no route to set them. Before anything
       // is known the option is offered; a level chosen before the first prompt is checked after the
       // creation, the refusal drops the option, and later sessions of the provider do not offer it.
-      const legacy = await client.connection.newSession({ cwd: dir("legacy"), mcpServers: [], _meta: { paseo: { provider: "fakel" } } });
-      const deep = await client.connection.setSessionConfigOption({ sessionId: legacy.sessionId, configId: "model", value: "fake-deep" });
+      const legacy = await client.agent.request("session/new", { cwd: dir("legacy"), mcpServers: [], _meta: { paseo: { provider: "fakel" } } });
+      const deep = await client.agent.request("session/set_config_option", { sessionId: legacy.sessionId, configId: "model", value: "fake-deep" });
       expect(values(option(deep.configOptions, "thought_level"))).toEqual(["low", "medium", "high"]);
-      await client.connection.setSessionConfigOption({ sessionId: legacy.sessionId, configId: "thought_level", value: "high" });
-      await client.connection.prompt({ sessionId: legacy.sessionId, prompt: [{ type: "text", text: "hi" }] });
+      await client.agent.request("session/set_config_option", { sessionId: legacy.sessionId, configId: "thought_level", value: "high" });
+      await client.agent.request("session/prompt", { sessionId: legacy.sessionId, prompt: [{ type: "text", text: "hi" }] });
       const dropped = await client.waitFor(() => configUpdates(client, legacy.sessionId).find((options) => option(options, "thought_level") === undefined), 15_000, "the list without thought_level");
       expect(option(dropped, "model")?.currentValue).toBe("fake-deep");
-      const error = await caught(client.connection.setSessionConfigOption({ sessionId: legacy.sessionId, configId: "thought_level", value: "low" }));
+      const error = await caught(client.agent.request("session/set_config_option", { sessionId: legacy.sessionId, configId: "thought_level", value: "low" }));
       expect(error.data).toMatchObject({ paseo: { error: "config_rejected" } });
-      const again = await client.connection.newSession({ cwd: dir("legacy"), mcpServers: [], _meta: { paseo: { provider: "fakel" } } });
-      const later = await client.connection.setSessionConfigOption({ sessionId: again.sessionId, configId: "model", value: "fake-deep" });
+      const again = await client.agent.request("session/new", { cwd: dir("legacy"), mcpServers: [], _meta: { paseo: { provider: "fakel" } } });
+      const later = await client.agent.request("session/set_config_option", { sessionId: again.sessionId, configId: "model", value: "fake-deep" });
       expect(option(later.configOptions, "thought_level")).toBeUndefined();
 
       // A fresh bridge learns the same from a snapshot alone: an agent created with no level asked
       // for reports no effective level, so the option is not offered after the creation.
       const fresh = await ready(["--provider", "fakel"]);
-      const plainDeep = await fresh.connection.newSession({ cwd: dir("legacy"), mcpServers: [] });
-      await fresh.connection.setSessionConfigOption({ sessionId: plainDeep.sessionId, configId: "model", value: "fake-deep" });
-      await fresh.connection.prompt({ sessionId: plainDeep.sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const plainDeep = await fresh.agent.request("session/new", { cwd: dir("legacy"), mcpServers: [] });
+      await fresh.agent.request("session/set_config_option", { sessionId: plainDeep.sessionId, configId: "model", value: "fake-deep" });
+      await fresh.agent.request("session/prompt", { sessionId: plainDeep.sessionId, prompt: [{ type: "text", text: "hi" }] });
       await fresh.waitFor(() => configUpdates(fresh, plainDeep.sessionId).find((options) => option(options, "thought_level") === undefined), 15_000, "the list without thought_level");
-      const refused = await caught(fresh.connection.setSessionConfigOption({ sessionId: plainDeep.sessionId, configId: "thought_level", value: "high" }));
+      const refused = await caught(fresh.agent.request("session/set_config_option", { sessionId: plainDeep.sessionId, configId: "thought_level", value: "high" }));
       expect(refused.data).toMatchObject({ paseo: { error: "config_rejected" } });
       expect(refused.message).toBe("Thinking is not supported by Fake legacy");
     }, 60_000);
 
     test("Changed on another client: a model change on mobile reaches the client as config_option_update", async () => {
       const client = await ready();
-      const { sessionId } = await client.connection.newSession({ cwd: dir("changed"), mcpServers: [] });
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("changed"), mcpServers: [] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hi" }] });
       const from = configUpdates(client, sessionId).length;
       await mobile.connection.setAgentModel(sessionId, "fake-deep");
       const update = await client.waitFor(() => configUpdates(client, sessionId).slice(from).find((options) => option(options, "model")?.currentValue === "fake-deep"), 15_000, "the model update");
@@ -246,11 +246,11 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("auto_accept is offered as a boolean only to a client that advertises boolean config options", async () => {
       const client = bridge();
-      await client.connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: { session: { configOptions: { boolean: {} } } } as never });
-      const created = await client.connection.newSession({ cwd: dir("booleans"), mcpServers: [] });
+      await client.agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { session: { configOptions: { boolean: {} } } } as never });
+      const created = await client.agent.request("session/new", { cwd: dir("booleans"), mcpServers: [] });
       expect(option(created.configOptions, "auto_accept")).toMatchObject({ type: "boolean", currentValue: false });
-      await client.connection.prompt({ sessionId: created.sessionId, prompt: [{ type: "text", text: "hi" }] });
-      const set = await client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "auto_accept", type: "boolean", value: true } as never);
+      await client.agent.request("session/prompt", { sessionId: created.sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const set = await client.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: "auto_accept", type: "boolean", value: true } as never);
       expect(option(set.configOptions, "auto_accept")?.currentValue).toBe(true);
       expect((await mobile.api.agents.ref(created.sessionId).refresh())!.agent.options).toMatchObject({ auto_accept: true });
     }, 60_000);
@@ -259,43 +259,43 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
   describe("Setting a config option", () => {
     test("Model before the first prompt: the agent is created with that model, mode and thought level", async () => {
       const client = await ready();
-      const { sessionId } = await client.connection.newSession({ cwd: dir("before"), mcpServers: [] });
-      await client.connection.setSessionConfigOption({ sessionId, configId: "model", value: "fake-deep" });
-      await client.connection.setSessionConfigOption({ sessionId, configId: "thought_level", value: "low" });
-      await client.connection.setSessionMode({ sessionId, modeId: "ask" });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("before"), mcpServers: [] });
+      await client.agent.request("session/set_config_option", { sessionId, configId: "model", value: "fake-deep" });
+      await client.agent.request("session/set_config_option", { sessionId, configId: "thought_level", value: "low" });
+      await client.agent.request("session/set_mode", { sessionId, modeId: "ask" });
       expect(await agentIds()).not.toContain(sessionId);
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hi" }] });
       const agent = (await mobile.api.agents.ref(sessionId).refresh())!.agent;
       expect({ model: agent.model, mode: agent.currentModeId, thinking: agent.thinkingOptionId }).toEqual({ model: "fake-deep", mode: "ask", thinking: "low" });
     }, 60_000);
 
     test("Thinking options follow the model: after creation, a model change answers with the new model's thinking options", async () => {
       const client = await ready();
-      const { sessionId } = await client.connection.newSession({ cwd: dir("follow"), mcpServers: [] });
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
-      const deep = await client.connection.setSessionConfigOption({ sessionId, configId: "model", value: "fake-deep" });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("follow"), mcpServers: [] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hi" }] });
+      const deep = await client.agent.request("session/set_config_option", { sessionId, configId: "model", value: "fake-deep" });
       expect(values(option(deep.configOptions, "thought_level"))).toEqual(["low", "high"]);
-      const low = await client.connection.setSessionConfigOption({ sessionId, configId: "thought_level", value: "low" });
+      const low = await client.agent.request("session/set_config_option", { sessionId, configId: "thought_level", value: "low" });
       expect(option(low.configOptions, "thought_level")?.currentValue).toBe("low");
       expect((await mobile.api.agents.ref(sessionId).refresh())!.agent.thinkingOptionId).toBe("low");
-      const fast = await client.connection.setSessionConfigOption({ sessionId, configId: "model", value: "fake-fast" });
+      const fast = await client.agent.request("session/set_config_option", { sessionId, configId: "model", value: "fake-fast" });
       expect(option(fast.configOptions, "thought_level")).toBeUndefined();
     }, 60_000);
 
     test("Refused: an unknown model fails with config_rejected and a following load reports the previous value", async () => {
       const client = await ready();
-      const { sessionId } = await client.connection.newSession({ cwd: dir("refused"), mcpServers: [] });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("refused"), mcpServers: [] });
       // Before the first prompt, a value the option does not offer.
-      const early = await caught(client.connection.setSessionConfigOption({ sessionId, configId: "model", value: "bogus" }));
+      const early = await caught(client.agent.request("session/set_config_option", { sessionId, configId: "model", value: "bogus" }));
       expect(early.data).toMatchObject({ paseo: { error: "config_rejected" } });
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hi" }] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hi" }] });
       // After it: the daemon resolves an unknown model without applying it; the bridge reads the snapshot.
-      const error = await caught(client.connection.setSessionConfigOption({ sessionId, configId: "model", value: "bogus" }));
+      const error = await caught(client.agent.request("session/set_config_option", { sessionId, configId: "model", value: "bogus" }));
       expect(error.code).toBe(-32603);
       expect(error.data).toEqual({ paseo: { error: "config_rejected", target: `127.0.0.1:${daemon.port}` } });
       expect(error.message).toContain("bogus");
       const other = await ready();
-      const loaded = await other.connection.loadSession({ sessionId, cwd: dir("refused"), mcpServers: [] });
+      const loaded = await other.agent.request("session/load", { sessionId, cwd: dir("refused"), mcpServers: [] });
       expect(option(loaded.configOptions, "model")?.currentValue).toBe("fake-fast");
     }, 60_000);
   });
@@ -322,7 +322,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("Agents made elsewhere: exactly the agents of the directory that are not archived, each with its cwd and ID", async () => {
       const client = await ready();
-      const listed = await client.connection.listSessions({ cwd: listDir });
+      const listed = await client.agent.request("session/list", { cwd: listDir });
       expect(listed.sessions.map((session) => session.sessionId).sort()).toEqual([...made].sort());
       for (const session of listed.sessions) expect(session.cwd).toBe(listDir);
       expect(listed.sessions.map((session) => session.title)).not.toContain("archived");
@@ -335,7 +335,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       let cursor: string | undefined;
       let calls = 0;
       do {
-        const page = await client.connection.listSessions({ ...(cursor ? { cursor } : {}) });
+        const page = await client.agent.request("session/list", { ...(cursor ? { cursor } : {}) });
         calls++;
         for (const session of page.sessions) {
           seen.push(session.sessionId);
@@ -352,13 +352,13 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("Provider filter: _meta.paseo.provider fake2 lists only the fake2 agents (filled from further daemon pages)", async () => {
       const client = await ready(["--provider", "fake"], { PASEO_ACP_BRIDGE_PAGE_LIMIT: "2" });
-      const listed = await client.connection.listSessions({ cwd: listDir, _meta: { paseo: { provider: "fake2" } } });
+      const listed = await client.agent.request("session/list", { cwd: listDir, _meta: { paseo: { provider: "fake2" } } });
       expect(listed.sessions.map((session) => session.title).sort()).toEqual(["four", "two"]);
     }, 60_000);
 
     test("No provider filter by default: with --provider fake, both providers' agents are listed", async () => {
       const client = await ready();
-      const listed = await client.connection.listSessions({ cwd: listDir });
+      const listed = await client.agent.request("session/list", { cwd: listDir });
       const providers = new Set(listed.sessions.map((session) => (session._meta as any).paseo.provider));
       expect([...providers].sort()).toEqual(["fake", "fake2"]);
     }, 60_000);
@@ -368,7 +368,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
     test("Commands on load: the client receives available_commands_update with the provider's commands", async () => {
       const agentId = await mobile.create(dir("commands"), "fake2/fake2-fast", "commands");
       const client = await ready();
-      await client.connection.loadSession({ sessionId: agentId, cwd: dir("commands"), mcpServers: [] });
+      await client.agent.request("session/load", { sessionId: agentId, cwd: dir("commands"), mcpServers: [] });
       const names = await client.waitFor(() => commandUpdates(client, agentId)[0], 15_000, "available_commands_update");
       expect(names).toEqual(["review", "plan"]);
       const update = client.updates(agentId).find((n) => n.update.sessionUpdate === "available_commands_update")!.update as any;
@@ -380,10 +380,10 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("Unchanged after a turn: no available_commands_update is sent", async () => {
       const client = await ready(["--provider", "fake2"]);
-      const { sessionId } = await client.connection.newSession({ cwd: dir("unchanged"), mcpServers: [] });
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "first" }] });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("unchanged"), mcpServers: [] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "first" }] });
       await client.waitFor(() => commandUpdates(client, sessionId)[0], 15_000, "the first list");
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "second" }] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "second" }] });
       // The bridge asks after the turn's end; give it the time a check takes, then nothing more has come.
       await Bun.sleep(2500);
       expect(commandUpdates(client, sessionId)).toEqual([["review", "plan"]]);
@@ -392,8 +392,8 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
 
     test("a list that changes after a turn is sent again", async () => {
       const client = await ready(["--provider", "fakegrow"]);
-      const { sessionId } = await client.connection.newSession({ cwd: dir("grow"), mcpServers: [] });
-      await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "first" }] });
+      const { sessionId } = await client.agent.request("session/new", { cwd: dir("grow"), mcpServers: [] });
+      await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "first" }] });
       const grown = await client.waitFor(() => commandUpdates(client, sessionId).find((names) => names.includes("after-turn-1")), 15_000, "the grown list");
       expect(grown).toEqual(["review", "plan", "after-turn-1"]);
     }, 60_000);
@@ -403,8 +403,8 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
     const client = await ready();
     const target = `127.0.0.1:${daemon.port}`;
     for (const call of [
-      client.connection.loadSession({ sessionId: "0f6b2c1e-0000-4000-8000-000000000000", cwd: base, mcpServers: [] }),
-      client.connection.resumeSession({ sessionId: "0f6b2c1e-0000-4000-8000-000000000000", cwd: base }),
+      client.agent.request("session/load", { sessionId: "0f6b2c1e-0000-4000-8000-000000000000", cwd: base, mcpServers: [] }),
+      client.agent.request("session/resume", { sessionId: "0f6b2c1e-0000-4000-8000-000000000000", cwd: base }),
     ]) {
       const error = await caught(call);
       expect(error.code).toBe(-32603);
@@ -418,7 +418,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const cwd = dir("runtime");
       const agentId = await mobile.create(cwd, "fake/fake-fast", "runtime");
       const client = await ready();
-      const loaded = await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+      const loaded = await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
       const meta = (loaded._meta as any).paseo;
       expect(meta).toMatchObject({ agentId, serverId: daemon.serverId, provider: "fake", host: `127.0.0.1:${daemon.port}`, runtime: { provider: "fake", label: "Fake" } });
       expect(meta.runtime.agentInfo).toBeUndefined();
@@ -430,15 +430,15 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const cwd = dir("model-runtime");
       const agentId = await mobile.create(cwd, "fake/fake-deep", "model");
       const client = await ready();
-      const loaded = await client.connection.resumeSession({ sessionId: agentId, cwd });
+      const loaded = await client.agent.request("session/resume", { sessionId: agentId, cwd });
       expect((loaded._meta as any).paseo.runtime.model).toBe("fake-deep");
-      const listed = await client.connection.listSessions({ cwd });
+      const listed = await client.agent.request("session/list", { cwd });
       expect((listed.sessions[0]!._meta as any).paseo.runtime.model).toBe("fake-deep");
     }, 60_000);
 
     test("New session: status new, runtime.provider fake and the provider's label", async () => {
       const client = await ready();
-      const created = await client.connection.newSession({ cwd: dir("meta-new"), mcpServers: [] });
+      const created = await client.agent.request("session/new", { cwd: dir("meta-new"), mcpServers: [] });
       expect((created._meta as any).paseo).toMatchObject({
         agentId: created.sessionId,
         serverId: daemon.serverId,
@@ -455,7 +455,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       const cwd = dir("foreign");
       const agentId = await mobile.create(cwd, "fake/fake-fast", "foreign");
       const client = await ready();
-      await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+      await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
       await mobile.watch(agentId);
       await mobile.prompt(agentId, "from mobile");
       await turnEnds(mobile, agentId, 1);
@@ -475,7 +475,7 @@ describe.skipIf(!gate.enabled)(`sessions (MVP)${gate.enabled ? "" : ` (skipped: 
       await mobile.waitFor(() => (mobile.assistantText(agentId).includes("chunk 1") ? true : undefined), 15_000, "the first chunk");
       const client = await ready();
       let atAnswer = -1;
-      await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] }).then(() => {
+      await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] }).then(() => {
         atAnswer = client.notifications("_paseo/turn").length;
       });
       const turnsOf = () => client.notifications("_paseo/turn").map((n) => n.params as any).filter((p) => p.sessionId === agentId);

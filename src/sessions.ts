@@ -9,7 +9,7 @@
 // get no such check: a session already open decides for itself what a lost connection means.
 import {
   RequestError,
-  type AgentSideConnection,
+  type AgentContext,
   type CancelNotification,
   type ClientCapabilities,
   type ListSessionsRequest,
@@ -34,8 +34,8 @@ import type { PaseoConnection } from "./paseo-adapter.ts";
 
 /** What a session handler can reach. */
 export interface BridgeContext {
-  /** The ACP connection to the client: `sessionUpdate`, `requestPermission`, `notify`, `request`. */
-  readonly client: AgentSideConnection;
+  /** The client's side of the ACP connection: `notify("session/update", ...)`, `request("session/request_permission", ...)`. */
+  readonly client: AgentContext;
   /** The daemon: `status`, `info()`, `require()`, `onConnectionChange()`. */
   readonly daemon: Daemon;
   /** The live connection; throws `daemon_unreachable` when there is none. */

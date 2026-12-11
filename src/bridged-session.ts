@@ -27,7 +27,7 @@
 // - Delivery check: a prompt whose send lost its acknowledgement (the connection dropped after it
 //   was written) is never sent again; the recovery looks for its client message ID in the
 //   timeline, and waits for that turn when found, or fails the prompt with `delivery_unconfirmed`.
-import { RequestError, type AgentSideConnection, type PromptResponse, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
+import { RequestError, type AgentContext, type PromptResponse, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { PaseoAgent, PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client";
 import type { AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import { bridgeError } from "./errors.ts";
@@ -73,7 +73,7 @@ export const TURN_RUNNING_MESSAGE = "A turn is already running; wait for it to e
 
 /** What a session needs from the bridge around it. */
 export interface SessionIo {
-  readonly client: AgentSideConnection;
+  readonly client: AgentContext;
   /** The live daemon connection (throws `daemon_unreachable` while there is none). */
   connection(): PaseoConnection;
   notify(method: string, params: Record<string, unknown>): Promise<void>;
@@ -326,7 +326,7 @@ export class BridgedSession {
       if (this.closed) return;
       switch (output.type) {
         case "update":
-          await this.io.client.sessionUpdate(output.notification);
+          await this.io.client.notify("session/update", output.notification);
           break;
         case "turn":
           await this.onTurn(output.params);
@@ -448,7 +448,7 @@ export class BridgedSession {
     const key = JSON.stringify(update);
     if (key === this.lastUsage) return;
     this.lastUsage = key;
-    await this.io.client.sessionUpdate({ sessionId: this.sessionId, update });
+    await this.io.client.notify("session/update", { sessionId: this.sessionId, update });
   }
 
   /**

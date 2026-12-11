@@ -64,7 +64,7 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
   async function freshLoad(agentId: string) {
     const other = h.bridge();
     await other.initialize();
-    await other.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+    await other.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
     const updates = other.updates(agentId);
     await other.close();
     return updates;
@@ -76,9 +76,9 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     await h.mobile.watch(agentId);
     const client = cuttable();
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
     let answeredAt = 0;
-    const prompt = client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then((response) => {
+    const prompt = client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then((response) => {
       answeredAt = Date.now();
       return response;
     });
@@ -158,9 +158,9 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     await h.mobile.watch(agentId);
     const client = cuttable({ PASEO_ACP_BRIDGE_TEST_SEND_DELAY_MS: "500" });
     await client.initialize();
-    await client.connection.resumeSession({ sessionId: agentId, cwd: h.cwd });
+    await client.agent.request("session/resume", { sessionId: agentId, cwd: h.cwd });
     const text = `hello ${crypto.randomUUID()}`;
-    const prompt = caught(client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text }] }));
+    const prompt = caught(client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text }] }));
     // The bridge logs the send, then waits 500 ms before writing it: swallow everything it writes
     // from then on, so the request never reaches the daemon, then cut once it was written.
     await client.waitFor(() => (client.stderr.includes("paseo-acp-bridge: send ") ? true : undefined), 10_000, "the send");
@@ -189,10 +189,10 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     await h.mobile.watch(agentId);
     const client = cuttable({ PASEO_ACP_BRIDGE_TEST_SEND_DELAY_MS: "500" });
     await client.initialize();
-    await client.connection.resumeSession({ sessionId: agentId, cwd: h.cwd });
+    await client.agent.request("session/resume", { sessionId: agentId, cwd: h.cwd });
     const text = `hello ${crypto.randomUUID()}`;
     let answeredAt = 0;
-    const prompt = client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text }] }).then((response) => {
+    const prompt = client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text }] }).then((response) => {
       answeredAt = Date.now();
       return response;
     });
@@ -221,7 +221,7 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     const client = cuttable();
     client.permission = { kind: "manual" };
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
 
     // Resolved during the cut.
     await proxy.cut(5000);
@@ -261,7 +261,7 @@ describe.skipIf(!gate.enabled)(`reconnect against a scratch daemon${gate.enabled
     const client = cuttable();
     client.permission = { kind: "manual" };
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
     await h.mobile.prompt(agentId, "permission");
     const pending = await client.nextPermission(15_000);
     const requestId = permissionIdOf(pending.request)!;

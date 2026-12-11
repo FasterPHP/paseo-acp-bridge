@@ -69,12 +69,12 @@ for (const close of [false, true]) {
       const direct = AcpTestClient.spawn({ command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", join(base, "direct.log"), ...args] });
       try {
         await direct.initialize();
-        directSession = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
-        await direct.connection.prompt({ sessionId: directSession, prompt: [{ type: "text", text: "hello direct" }] });
+        directSession = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+        await direct.agent.request("session/prompt", { sessionId: directSession, prompt: [{ type: "text", text: "hello direct" }] });
         secondDir = join(base, "second");
         mkdirSync(secondDir);
-        secondSession = (await direct.connection.newSession({ cwd: secondDir, mcpServers: [] })).sessionId;
-        await direct.connection.prompt({ sessionId: secondSession, prompt: [{ type: "text", text: "second direct" }] });
+        secondSession = (await direct.agent.request("session/new", { cwd: secondDir, mcpServers: [] })).sessionId;
+        await direct.agent.request("session/prompt", { sessionId: secondSession, prompt: [{ type: "text", text: "second direct" }] });
       } finally {
         await direct.close();
       }

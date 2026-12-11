@@ -83,7 +83,7 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
     }
     const other = bridge();
     await other.initialize();
-    await other.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await other.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     let want = conversation(other.updates(agentId));
     for (const text of ownPrompts) {
       const at = want.findIndex((item) => item.kind === "user_message_chunk" && item.text === text);
@@ -101,7 +101,7 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
     await turnEnds(m, agentId, 1);
     const client = bridge();
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     const restartMs = await restart();
     await client.waitFor(() => (states(client).includes("connected") ? true : undefined), 90_000, "connected after the restart");
     const m2 = await mobile();
@@ -122,8 +122,8 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
     const agentId = await m.create(cwd, "fake/default", "restarted running");
     const client = bridge();
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
-    const prompt = client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then(
+    await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
+    const prompt = client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then(
       (response) => ({ ok: true as const, response }),
       (error: unknown) => ({ ok: false as const, error: error as { message: string; data?: unknown } }),
     );
@@ -152,7 +152,7 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
     await turnEnds(m, agentId, 1);
     const client = bridge();
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     await restart();
     await client.waitFor(() => (states(client).includes("connected") ? true : undefined), 90_000, "connected after the restart");
     await client.waitFor(() => (/recovered|recovery failed/.test(client.stderr) ? true : undefined), 30_000, "the recovery after the restart");
@@ -161,14 +161,14 @@ describe.skipIf(!gate.enabled)(`daemon restart${gate.enabled ? "" : ` (skipped: 
       expect(error.data).toEqual({ paseo: { error: "session_unreadable", target: `127.0.0.1:${port}` } });
       expect(error.message).toStartWith("Paseo restarted and cannot reopen this session: Fake without resume cannot resume sessions (");
     };
-    const error = await caught(client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "after" }] }));
+    const error = await caught(client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "after" }] }));
     console.log(`prompt after the restart: ${error.message} ${JSON.stringify(error.data)}; resets ${JSON.stringify(resets(client, agentId))}`);
     expectUnreadable(error);
     const other = bridge();
     await other.initialize();
-    const load = await other.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    const load = await other.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     expect((load._meta as { paseo?: { status?: string } } | undefined)?.paseo?.status).toBe("closed");
     expect(conversation(other.updates(agentId)).some((item) => item.kind === "user_message_chunk" && item.text === "hello")).toBe(true);
-    expectUnreadable(await caught(other.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "after, again" }] })));
+    expectUnreadable(await caught(other.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "after, again" }] })));
   }, 240_000);
 });

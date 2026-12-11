@@ -25,10 +25,10 @@ function logEvents(path: string): { event: string; data: any }[] {
 
 async function session(client: AcpTestClient, cwd = "/tmp/w"): Promise<string> {
   await client.initialize();
-  return (await client.connection.newSession({ cwd, mcpServers: [] })).sessionId;
+  return (await client.agent.request("session/new", { cwd, mcpServers: [] })).sessionId;
 }
 
-const prompt = (client: AcpTestClient, sessionId: string, text: string) => client.connection.prompt({ sessionId, prompt: [{ type: "text", text }] });
+const prompt = (client: AcpTestClient, sessionId: string, text: string) => client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
 
 describe("fake provider", () => {
   test("words are chosen whole and case-insensitively", () => {
@@ -122,7 +122,7 @@ describe("fake provider", () => {
     const id = await session(client);
     const turn = prompt(client, id, "held");
     await client.waitFor(() => (client.agentText(id).includes("Holding") ? true : undefined));
-    await client.connection.cancel({ sessionId: id });
+    await client.agent.notify("session/cancel", { sessionId: id });
     expect((await turn).stopReason).toBe("cancelled");
   });
 
@@ -131,7 +131,7 @@ describe("fake provider", () => {
     const id = await session(client);
     const turn = prompt(client, id, "slow");
     await client.waitFor(() => (client.agentText(id).includes("chunk 2") ? true : undefined), 5000);
-    await client.connection.cancel({ sessionId: id });
+    await client.agent.notify("session/cancel", { sessionId: id });
     expect((await turn).stopReason).toBe("cancelled");
     expect(client.agentText(id)).not.toContain("chunk 5");
   });
@@ -159,16 +159,16 @@ describe("fake provider", () => {
     const init = await writer.client.initialize();
     expect(init.agentCapabilities?.loadSession).toBe(true);
     expect(init.agentCapabilities?.sessionCapabilities?.list).toEqual({});
-    const id = (await writer.client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] })).sessionId;
+    const id = (await writer.client.agent.request("session/new", { cwd: "/tmp/w", mcpServers: [] })).sessionId;
     await prompt(writer.client, id, "hello");
     const sent = writer.client.updates(id).map((n) => n.update);
     await writer.client.close();
 
     const reader = fake(["--sessions", sessions]);
     await reader.client.initialize();
-    const listed = await reader.client.connection.listSessions({});
+    const listed = await reader.client.agent.request("session/list", {});
     expect(listed.sessions.map((s) => [s.sessionId, s.cwd, s.title])).toEqual([[id, "/tmp/w", "hello"]]);
-    await reader.client.connection.loadSession({ sessionId: id, cwd: "/tmp/w", mcpServers: [] });
+    await reader.client.agent.request("session/load", { sessionId: id, cwd: "/tmp/w", mcpServers: [] });
     expect(reader.client.updates(id).map((n) => n.update)).toEqual([{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "hello" } }, ...sent]);
   });
 });
@@ -177,26 +177,26 @@ describe("fake provider discovery, commands and close", () => {
   test("--discovery legacy answers modes and models state and takes set_mode and set_model", async () => {
     const { client, log } = fake(["--discovery", "legacy"]);
     await client.initialize();
-    const created = (await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] })) as any;
+    const created = (await client.agent.request("session/new", { cwd: "/tmp/w", mcpServers: [] })) as any;
     expect(created.modes).toEqual({ availableModes: expect.any(Array), currentModeId: "code" });
     expect(created.models.availableModels.map((m: any) => m.modelId)).toEqual(["fake-fast", "fake-deep"]);
     expect(created.models.currentModelId).toBe("fake-fast");
     expect(created.configOptions).toBeUndefined();
-    await client.connection.setSessionMode({ sessionId: created.sessionId, modeId: "ask" });
-    await client.connection.extMethod("session/set_model", { sessionId: created.sessionId, modelId: "fake-deep" });
-    await expect(client.connection.setSessionMode({ sessionId: created.sessionId, modeId: "bogus" })).rejects.toThrow();
+    await client.agent.request("session/set_mode", { sessionId: created.sessionId, modeId: "ask" });
+    await client.agent.request("session/set_model", { sessionId: created.sessionId, modelId: "fake-deep" });
+    await expect(client.agent.request("session/set_mode", { sessionId: created.sessionId, modeId: "bogus" })).rejects.toThrow();
     expect(logEvents(log).filter((e) => e.event === "ext/method").map((e) => e.data.method)).toEqual(["session/set_model"]);
   });
 
   test("--discovery config answers config options; a model change reshapes the thought levels", async () => {
     const { client } = fake(["--discovery", "config"]);
     await client.initialize();
-    const created = (await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] })) as any;
+    const created = (await client.agent.request("session/new", { cwd: "/tmp/w", mcpServers: [] })) as any;
     expect(created.configOptions.map((o: any) => `${o.id}:${o.category}:${o.currentValue}`)).toEqual(["mode:mode:code", "model:model:fake-fast", "effort:thought_level:low"]);
-    const changed = await client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "model", value: "fake-deep" });
+    const changed = await client.agent.request("session/set_config_option", { sessionId: created.sessionId as string, configId: "model", value: "fake-deep" });
     const effort = changed.configOptions.find((o) => o.id === "effort") as any;
     expect(effort.options.map((o: any) => o.value)).toEqual(["low", "medium", "high"]);
-    await expect(client.connection.setSessionConfigOption({ sessionId: created.sessionId, configId: "effort", value: "bogus" })).rejects.toThrow();
+    await expect(client.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: "effort", value: "bogus" })).rejects.toThrow();
   });
 
   test("--commands advertises commands after session/new and one more after each turn", async () => {
@@ -220,8 +220,8 @@ describe("fake provider discovery, commands and close", () => {
     const { client, log } = fake(["--close"]);
     const init = await client.initialize();
     expect(init.agentCapabilities?.sessionCapabilities?.close).toEqual({});
-    const { sessionId } = await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] });
-    await client.connection.closeSession({ sessionId });
+    const { sessionId } = await client.agent.request("session/new", { cwd: "/tmp/w", mcpServers: [] });
+    await client.agent.request("session/close", { sessionId });
     expect(logEvents(log).some((e) => e.event === "session/close")).toBe(true);
   });
 });
@@ -231,7 +231,7 @@ describe("ACP test client", () => {
     const client = AcpTestClient.spawn({ command: [process.execPath, join(import.meta.dir, "fixtures", "withdrawing-agent.ts")], permission: { kind: "manual" } });
     clients.push(client);
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: "/tmp/w", mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: "/tmp/w", mcpServers: [] });
     expect((await prompt(client, sessionId, "go")).stopReason).toBe("end_turn");
     const kinds = client.received.map((entry) => entry.kind);
     expect(kinds).toEqual(["request", "cancel_request", "update"]);

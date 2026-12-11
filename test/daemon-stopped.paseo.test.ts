@@ -39,13 +39,13 @@ describe.skipIf(!gate.enabled)(`daemon stopped under a running turn${gate.enable
     const client = spawnBridge(["--provider", "fake", "--debug", ...args], daemon.env());
     clients.push(client);
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd, mcpServers: [] });
     return { client, sessionId };
   }
 
   test("Another client stops this bridge's turn, the connection staying up: cancelled", async () => {
     const { client, sessionId } = await started();
-    const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "held" }] });
+    const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "held" }] });
     await client.waitFor(() => (client.notifications("_paseo/turn").some((n) => (n.params as { state: string }).state === "started") ? true : undefined), 15_000, "the turn");
     await mobile.watch(sessionId);
     await mobile.cancel(sessionId);
@@ -54,7 +54,7 @@ describe.skipIf(!gate.enabled)(`daemon stopped under a running turn${gate.enable
 
   test("The daemon stops under the turn: the prompt fails with turn_failed and says Paseo stopped", async () => {
     const { client, sessionId } = await started();
-    const prompt = caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "held" }] }));
+    const prompt = caught(client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "held" }] }));
     await client.waitFor(() => (client.notifications("_paseo/turn").some((n) => (n.params as { state: string }).state === "started") ? true : undefined), 15_000, "the turn");
     await daemon.stop();
     const error = await prompt;
@@ -68,7 +68,7 @@ describe.skipIf(!gate.enabled)(`daemon stopped under a running turn${gate.enable
     daemon = await startScratchDaemon();
     const { home, port } = daemon;
     const { client, sessionId } = await started(["--host", `127.0.0.1:${port}`]);
-    const prompt = caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "held" }] }));
+    const prompt = caught(client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "held" }] }));
     await client.waitFor(() => (client.notifications("_paseo/turn").some((n) => (n.params as { state: string }).state === "started") ? true : undefined), 15_000, "the turn");
     await daemon.stop({ keepHome: true });
     daemon = await startScratchDaemon({ home, port });

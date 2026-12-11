@@ -52,7 +52,7 @@ function twoProviders(defaultProvider: string | undefined) {
     listControls: async () => ({ controls: [] }),
   };
   const context = {
-    client: { sessionUpdate: async (notification: { sessionId: string; update: Record<string, unknown> }) => void updates.push(notification) },
+    client: { notify: async (method: string, notification: { sessionId: string; update: Record<string, unknown> }) => void (method === "session/update" && updates.push(notification)) },
     connection: () => ({ api: { providers, workspaces: { list: async () => ({ entries: [], pageInfo: {} }) } }, serverId: () => "srv" }),
     daemon: { info: () => ({ target: "127.0.0.1:16999", remote: false }) },
     defaultProvider,

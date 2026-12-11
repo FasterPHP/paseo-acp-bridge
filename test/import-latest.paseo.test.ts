@@ -26,8 +26,8 @@ describe.skipIf(!gate.enabled)(`import --latest against a scratch daemon${gate.e
     try {
       await direct.initialize();
       for (const name of ["old1", "new1", "old2", "new2"]) {
-        ids[name] = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
-        await direct.connection.prompt({ sessionId: ids[name]!, prompt: [{ type: "text", text: `turn of ${name}` }] });
+        ids[name] = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+        await direct.agent.request("session/prompt", { sessionId: ids[name]!, prompt: [{ type: "text", text: `turn of ${name}` }] });
       }
     } finally {
       await direct.close();
