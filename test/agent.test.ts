@@ -51,6 +51,22 @@ describe("Honest capabilities and Paseo metadata (no daemon)", () => {
     expect(bad.exitCode).toBe(2);
     expect(bad.stderr.toString()).toContain("Unknown argument");
   });
+
+  test("no steering: initialize advertises no _meta.steering, and _session/steering is method-not-found", async () => {
+    // Paseo's steer interrupts a running turn with an ACP provider, so the bridge does not offer
+    // steering; a client queues instead. A later Paseo with a real mid-turn delivery could change this.
+    const client = spawnBridge(["--provider", "fake"], envWith({ PASEO_HOME: tempDir("p1") }));
+    try {
+      const response = (await client.initialize()) as unknown as { _meta?: Record<string, unknown>; agentCapabilities?: { _meta?: Record<string, unknown> } };
+      expect(response._meta?.steering).toBeUndefined();
+      expect(response.agentCapabilities?._meta?.steering).toBeUndefined();
+      const params = { sessionId: "sess_any", prompt: [{ type: "text", text: "and also check the tests" }], _meta: { steering: { idleBehavior: "promptRequired" } } };
+      const error = await caught(client.agent.request("_session/steering", params));
+      expect(error.code).toBe(-32601);
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 /** A PaseoConnection stand-in whose connection state the test sets. */
