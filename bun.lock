@@ -5,7 +5,7 @@
     "": {
       "name": "paseo-acp-bridge",
       "dependencies": {
-        "@agentclientprotocol/sdk": "1.5.0",
+        "@agentclientprotocol/sdk": "2.14.0",
         "@getpaseo/client": "0.20.3",
         "@getpaseo/protocol": "0.20.3",
       },
@@ -16,7 +16,7 @@
     },
   },
   "packages": {
-    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@1.5.0", "", { "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-524jwbB2iYWA+kWWyv9fhKbhU89dH/lu9u5EXwVNmfYzopV8BujCDxByBDZhxRUkB7RWIJzISCnwivdDk+bdVg=="],
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.14.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-gIfxCVWL2utf8I84YBmQZN69QodUSrgAyaU2rWyd2eNQ+ZXQbue/hPGIAPye4x3zJ4RwAjJpe9qdaRg59xhjyg=="],
 
     "@getpaseo/client": ["@getpaseo/client@0.20.3", "", { "dependencies": { "@getpaseo/protocol": "0.20.3", "@getpaseo/relay": "0.20.3", "ws": "8.20.0", "zod": "4.4.3" } }, "sha512-EHHorixLhNSgNTK0Q+Th5HDWO/FyEqh7H/5CpiBWt8+3QDtoYuNM5QDeqjUCsZDjuzEx+NqPw0kie9Z4xZzesw=="],
 

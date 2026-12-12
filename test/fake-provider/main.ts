@@ -63,11 +63,12 @@
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Writable } from "node:stream";
 import {
-  AgentSideConnection,
+  agent,
   ndJsonStream,
   PROTOCOL_VERSION,
   RequestError,
-  type Agent,
+  type AgentApp,
+  type AgentContext,
   type InitializeRequest,
   type InitializeResponse,
   type ListSessionsRequest,
@@ -361,7 +362,12 @@ export function fakeCommands(turns: number): { name: string; description: string
 
 let sessionCounter = 0;
 
-function createAgent(conn: AgentSideConnection, options: Options, log: Log, store: SessionFile): Agent {
+/** Custom methods take their params as sent. */
+const rawParams = (params: unknown): Record<string, unknown> => (params !== null && typeof params === "object" ? (params as Record<string, unknown>) : {});
+
+function createAgent(options: Options, log: Log, store: SessionFile): AgentApp {
+  // The client's side of the connection, for the updates and requests sent outside a handler.
+  let conn!: AgentContext;
   const turns = new Map<string, AbortController>();
   const settings = new Map<string, SessionSettings>();
   const finishedTurns = new Map<string, number>();
@@ -379,14 +385,14 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
     // After the answer that names the session, as a real agent does.
     setTimeout(() => {
       void conn
-        .sessionUpdate({ sessionId, update: { sessionUpdate: "available_commands_update", availableCommands } })
+        .notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands } })
         .catch(() => undefined);
     }, 10);
   };
 
   async function send(session: StoredSession, update: SessionUpdate): Promise<void> {
     session.updates.push(update);
-    await conn.sessionUpdate({ sessionId: session.sessionId, update });
+    await conn.notify("session/update", { sessionId: session.sessionId, update });
   }
 
   function text(messageId: string, value: string): SessionUpdate {
@@ -463,7 +469,7 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
       locations: [{ path: `${session.cwd}/notes.txt` }],
       rawInput: { path: `${session.cwd}/notes.txt`, newText: "notes\n" },
     });
-    const response = await conn.requestPermission({
+    const response = await conn.request("session/request_permission", {
       sessionId: session.sessionId,
       toolCall: { toolCallId, title: "Write notes.txt", kind: "edit", status: "pending" },
       options:
@@ -486,8 +492,38 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
     await send(session, text(`t${turn}-answer`, `Permission answer: ${outcome}`));
   }
 
-  return {
-    async initialize(params: InitializeRequest): Promise<InitializeResponse> {
+  async function extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, never>> {
+    log.record("ext/method", { method, params });
+    // The unstable `session/set_model`, which this SDK has no handler for.
+    if (method === "session/set_model" && options.discovery === "legacy") {
+      const { sessionId, modelId } = params as { sessionId: string; modelId: string };
+      if (!FAKE_MODELS.some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
+      settingsOf(sessionId).model = modelId;
+      return {};
+    }
+    if (method === "session/set_model" && options.discovery === "rich") {
+      const { sessionId, modelId } = params as { sessionId: string; modelId: string };
+      if (!richModels(options.modelPrefix, options.variant).some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
+      const current = settingsOf(sessionId);
+      current.model = modelId;
+      // The thought level follows the model: the client hears the new config options before the answer.
+      const levels = richLevels(options.variant);
+      if (!richThoughtLevels(modelId, options.variant).some((level) => level.value === current.effort)) current.effort = levels[levels.length - 1]!.id;
+      await conn.notify("session/update", { sessionId, update: { sessionUpdate: "config_option_update", configOptions: richState(options.modelPrefix, current, options.variant).configOptions } as never });
+      return {};
+    }
+    throw RequestError.methodNotFound(method);
+  }
+
+  async function extNotification(method: string, params: unknown): Promise<void> {
+    log.record("ext/notification", { method, params });
+  }
+
+  return agent({ name: "fake-provider" })
+    .onConnect((connection) => {
+      conn = connection.client;
+    })
+    .onRequest("initialize", async ({ params }) => {
       log.record("initialize", params);
       return {
         protocolVersion: PROTOCOL_VERSION,
@@ -501,42 +537,37 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         },
         authMethods: [],
       };
-    },
-
-    async authenticate(params) {
+    })
+    .onRequest("authenticate", async ({ params }) => {
       log.record("authenticate", params);
       return {};
-    },
-
-    async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
+    })
+    .onRequest("session/new", async ({ params }) => {
       log.record("session/new", params);
       const sessionId = `fake-${process.pid}-${Date.now().toString(36)}-${++sessionCounter}`;
       store.put({ sessionId, cwd: params.cwd, title: null, updatedAt: new Date().toISOString(), updates: [] });
       advertiseCommands(sessionId);
       return { sessionId, ...discoveryState(options.discovery, settingsOf(sessionId), options.modelPrefix, options.variant) } as NewSessionResponse;
-    },
-
-    async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
+    })
+    .onRequest("session/load", async ({ params }) => {
       log.record("session/load", params);
       const session = store.get(params.sessionId);
       if (session === undefined) throw RequestError.resourceNotFound(params.sessionId);
       for (const update of session.updates) {
-        await conn.sessionUpdate({ sessionId: session.sessionId, update });
+        await conn.notify("session/update", { sessionId: session.sessionId, update });
       }
       advertiseCommands(session.sessionId);
       return { ...discoveryState(options.discovery, settingsOf(session.sessionId), options.modelPrefix, options.variant) } as LoadSessionResponse;
-    },
-
-    async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
+    })
+    .onRequest("session/list", async ({ params }) => {
       log.record("session/list", params);
       const sessions = store
         .all()
         .filter((session) => params.cwd == null || session.cwd === params.cwd)
         .map((session) => ({ sessionId: session.sessionId, cwd: session.cwd, title: session.title, updatedAt: session.updatedAt }));
       return { sessions };
-    },
-
-    async prompt(params: PromptRequest): Promise<PromptResponse> {
+    })
+    .onRequest("session/prompt", async ({ params }) => {
       log.record("session/prompt", { sessionId: params.sessionId, prompt: params.prompt, _meta: params._meta ?? null });
       const session = store.get(params.sessionId);
       if (session === undefined) throw RequestError.resourceNotFound(params.sessionId);
@@ -587,14 +618,12 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         finishedTurns.set(params.sessionId, (finishedTurns.get(params.sessionId) ?? 0) + 1);
         advertiseCommands(params.sessionId);
       }
-    },
-
-    async cancel(params) {
+    })
+    .onNotification("session/cancel", async ({ params }) => {
       log.record("session/cancel", params);
       turns.get(params.sessionId)?.abort();
-    },
-
-    async setSessionMode(params) {
+    })
+    .onRequest("session/set_mode", async ({ params }) => {
       log.record("session/set_mode", params);
       if (options.discovery === "legacy" || options.discovery === "rich") {
         const modes = options.discovery === "rich" ? richModes(options.variant).modes : FAKE_MODES;
@@ -602,9 +631,8 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
         settingsOf(params.sessionId).mode = params.modeId;
       }
       return {};
-    },
-
-    async setSessionConfigOption(params) {
+    })
+    .onRequest("session/set_config_option", async ({ params }) => {
       log.record("session/set_config_option", params);
       const current = settingsOf(params.sessionId);
       const value = String(params.value);
@@ -624,41 +652,17 @@ function createAgent(conn: AgentSideConnection, options: Options, log: Log, stor
       } else if (params.configId === "effort" && fakeThoughtLevels(current.model).some((level) => level.value === value)) current.effort = value;
       else throw RequestError.invalidParams({ configId: params.configId, value: params.value });
       return discoveryState("config", current) as unknown as SetSessionConfigOptionResponse;
-    },
-
-    async closeSession(params) {
+    })
+    .onRequest("session/close", async ({ params }) => {
       log.record("session/close", params);
       turns.get(params.sessionId)?.abort();
       return {};
-    },
-
-    async extMethod(method, params) {
-      log.record("ext/method", { method, params });
-      // The unstable `session/set_model`, which this SDK has no handler for.
-      if (method === "session/set_model" && options.discovery === "legacy") {
-        const { sessionId, modelId } = params as { sessionId: string; modelId: string };
-        if (!FAKE_MODELS.some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
-        settingsOf(sessionId).model = modelId;
-        return {};
-      }
-      if (method === "session/set_model" && options.discovery === "rich") {
-        const { sessionId, modelId } = params as { sessionId: string; modelId: string };
-        if (!richModels(options.modelPrefix, options.variant).some((model) => model.modelId === modelId)) throw RequestError.invalidParams({ modelId });
-        const current = settingsOf(sessionId);
-        current.model = modelId;
-        // The thought level follows the model: the client hears the new config options before the answer.
-        const levels = richLevels(options.variant);
-        if (!richThoughtLevels(modelId, options.variant).some((level) => level.value === current.effort)) current.effort = levels[levels.length - 1]!.id;
-        await conn.sessionUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions: richState(options.modelPrefix, current, options.variant).configOptions } as never });
-        return {};
-      }
-      throw RequestError.methodNotFound(method);
-    },
-
-    async extNotification(method, params) {
-      log.record("ext/notification", { method, params });
-    },
-  };
+    })
+    // `session/set_model` (unstable ACP, which this SDK has no handler for), and any other method or
+    // notification, reach the extension handlers.
+    .onRequest("session/set_model", rawParams, ({ params }) => extMethod("session/set_model", params))
+    .onRequest("*", ({ method, params }) => extMethod(method, rawParams(params)))
+    .onNotification("*", ({ method, params }) => extNotification(method, params));
 }
 
 function main(): void {
@@ -684,7 +688,7 @@ function main(): void {
       }),
     ),
   };
-  const connection = new AgentSideConnection((conn) => createAgent(conn, options, log, store), stream);
+  const connection = createAgent(options, log, store).connect(stream);
   connection.closed
     .then(() => log.record("closed", {}))
     .catch((error: unknown) => console.error("fake-provider: connection closed with error", error));

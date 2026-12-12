@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClientSideConnection, PROTOCOL_VERSION, type Client, type SessionNotification } from "@agentclientprotocol/sdk";
+import { client as clientApp, PROTOCOL_VERSION, type SessionNotification } from "@agentclientprotocol/sdk";
 import { startBridge } from "../src/agent.ts";
 import { Daemon } from "../src/daemon.ts";
 import { runImportCommand, withRows, type ImportCommandIo } from "../src/import/index.ts";
@@ -42,12 +42,12 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     try {
       await direct.initialize();
       // A has two turns; B, C and D one each.
-      sessions.A = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
-      await direct.connection.prompt({ sessionId: sessions.A, prompt: [{ type: "text", text: "turn one" }] });
-      await direct.connection.prompt({ sessionId: sessions.A, prompt: [{ type: "text", text: "turn two" }] });
+      sessions.A = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+      await direct.agent.request("session/prompt", { sessionId: sessions.A, prompt: [{ type: "text", text: "turn one" }] });
+      await direct.agent.request("session/prompt", { sessionId: sessions.A, prompt: [{ type: "text", text: "turn two" }] });
       for (const name of ["B", "C", "D"]) {
-        sessions[name] = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
-        await direct.connection.prompt({ sessionId: sessions[name]!, prompt: [{ type: "text", text: `only turn ${name}` }] });
+        sessions[name] = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+        await direct.agent.request("session/prompt", { sessionId: sessions[name]!, prompt: [{ type: "text", text: `only turn ${name}` }] });
       }
     } finally {
       await direct.close();
@@ -87,12 +87,12 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     const client = spawnBridge(["--provider", "fake"], daemon.env());
     try {
       await client.initialize();
-      await client.connection.loadSession({ sessionId: printed.sessionId, cwd: project, mcpServers: [] });
+      await client.agent.request("session/load", { sessionId: printed.sessionId, cwd: project, mcpServers: [] });
       const heard = client.updates(printed.sessionId).map(text).join("|");
       expect(heard).toContain("turn one");
       expect(heard).toContain("turn two");
       expect(client.updates(printed.sessionId).filter((u) => u.update.sessionUpdate === "user_message_chunk")).toHaveLength(2);
-      const answer = await client.connection.prompt({ sessionId: printed.sessionId, prompt: [{ type: "text", text: "and more" }] });
+      const answer = await client.agent.request("session/prompt", { sessionId: printed.sessionId, prompt: [{ type: "text", text: "and more" }] });
       expect(answer.stopReason).toBe("end_turn");
     } finally {
       await client.close();
@@ -145,24 +145,23 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     const toClient = new TransformStream();
     const updates: SessionNotification[] = [];
     startBridge({ stream: { writable: toClient.writable, readable: toAgent.readable }, daemon: bridgeDaemon, handler: createSessionHandler(), defaultProvider: "fake", detection: bridgeDaemon.detect() });
-    const client: Client = {
-      requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
-      sessionUpdate: async (update) => void updates.push(update),
-    };
-    const acp = new ClientSideConnection(() => client, { writable: toAgent.writable, readable: toClient.readable });
+    const acp = clientApp()
+      .onRequest("session/request_permission", async () => ({ outcome: { outcome: "cancelled" } }))
+      .onNotification("session/update", ({ params }) => void updates.push(params))
+      .connect({ writable: toAgent.writable, readable: toClient.readable }).agent;
     try {
-      const init = await acp.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+      const init = await acp.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
       expect(JSON.stringify(init.agentCapabilities?._meta)).toContain('"import"');
-      const answer = await withRows({ fake: () => ({ state: "not_open" }) }, () => acp.extMethod("_paseo/import", { provider: "fake", sessionId: sessions.C!, cwd: project }));
+      const answer = await withRows({ fake: () => ({ state: "not_open" }) }, () => acp.request<Record<string, unknown>>("_paseo/import", { provider: "fake", sessionId: sessions.C!, cwd: project }));
       expect(answer).toEqual({ sessionId: expect.any(String), check: { state: "not_open" } });
-      await acp.loadSession({ sessionId: answer.sessionId as string, cwd: project, mcpServers: [] });
+      await acp.request("session/load", { sessionId: answer.sessionId as string, cwd: project, mcpServers: [] });
       expect(updates.map(text).join("|")).toContain("only turn C");
       // The method never asks, and an open session is refused with session_open and nothing imported.
-      const refused = await caught(withRows({ fake: () => ({ state: "open", program: "Claude Code", pid: 4242, cwd: "/tmp/w" }) }, () => acp.extMethod("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project })));
+      const refused = await caught(withRows({ fake: () => ({ state: "open", program: "Claude Code", pid: 4242, cwd: "/tmp/w" }) }, () => acp.request("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project })));
       expect(refused.data).toEqual({ paseo: { error: "session_open", target: expect.any(String) } });
       expect(refused.message).toContain("pid 4242, cwd /tmp/w");
       expect(await agentsOf(sessions.D!)).toBe(0);
-      const invalid = await caught(acp.extMethod("_paseo/import", { provider: "fake" }));
+      const invalid = await caught(acp.request("_paseo/import", { provider: "fake" }));
       expect(invalid.code).toBe(-32602);
     } finally {
       await bridgeDaemon.close();
@@ -173,11 +172,11 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
     const client = spawnBridge(["--provider", "fake"], daemon.env());
     try {
       await client.initialize();
-      const answer = (await client.connection.extMethod("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project })) as { sessionId: string; check: { state: string; reason?: string } };
+      const answer = (await client.agent.request("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project })) as { sessionId: string; check: { state: string; reason?: string } };
       expect(answer.check.state).toBe("unknown");
       expect(answer.check.reason).toContain("cannot tell");
       expect(await agentsOf(sessions.D!)).toBe(1);
-      const again = await caught(client.connection.extMethod("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project }));
+      const again = await caught(client.agent.request("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project }));
       expect(again.data).toMatchObject({ paseo: { error: "already_imported" } });
     } finally {
       await client.close();

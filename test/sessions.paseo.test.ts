@@ -34,7 +34,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     await h.mobile.api.agents.ref(archived).archive();
     const client = h.bridge();
     await client.initialize();
-    const { sessions } = await client.connection.listSessions({ cwd: dir });
+    const { sessions } = await client.agent.request("session/list", { cwd: dir });
     expect(sessions.map((s) => s.sessionId).sort()).toEqual([a, b].sort());
     for (const session of sessions) {
       expect(session.cwd).toBe(dir);
@@ -45,7 +45,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
       expect(typeof session.updatedAt).toBe("string");
     }
     expect(sessions.map((s) => s.title).sort()).toEqual(["first", "second"]);
-    const all = await client.connection.listSessions({});
+    const all = await client.agent.request("session/list", {});
     expect(all.sessions.some((s) => s.sessionId === archived)).toBe(false);
     const times = all.sessions.map((s) => s.updatedAt ?? "");
     expect([...times].sort().reverse()).toEqual(times);
@@ -56,10 +56,10 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     mkdirSync(dir, { recursive: true });
     const client = h.bridge();
     await client.initialize();
-    const created = await client.connection.newSession({ cwd: dir, mcpServers: [] });
+    const created = await client.agent.request("session/new", { cwd: dir, mcpServers: [] });
     const meta = (created._meta as { paseo: Record<string, any> }).paseo;
     expect(meta).toMatchObject({ agentId: created.sessionId, provider: "fake", status: "new", runtime: { provider: "fake", label: "Fake" } });
-    await client.connection.prompt({ sessionId: created.sessionId, prompt: [{ type: "text", text: "hello" }] });
+    await client.agent.request("session/prompt", { sessionId: created.sessionId, prompt: [{ type: "text", text: "hello" }] });
     const agent = (await h.mobile.api.agents.ref(created.sessionId).refresh())!.agent;
     expect(agent.provider).toBe("fake");
     expect(agent.cwd).toBe(dir);
@@ -67,23 +67,23 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     const bare = h.bridge([]);
     await bare.initialize();
     // Without a provider the session is made with none chosen; its first prompt fails.
-    const unchosen = await bare.connection.newSession({ cwd: dir, mcpServers: [] });
-    const error = await caught(bare.connection.prompt({ sessionId: unchosen.sessionId, prompt: [{ type: "text", text: "hello" }] }));
+    const unchosen = await bare.agent.request("session/new", { cwd: dir, mcpServers: [] });
+    const error = await caught(bare.agent.request("session/prompt", { sessionId: unchosen.sessionId, prompt: [{ type: "text", text: "hello" }] }));
     console.log(`no provider: ${error.message}`);
     expect(error.code).toBe(-32603);
     expect(error.data).toMatchObject({ paseo: { error: "no_provider" } });
     expect(error.message).toContain("fake");
     // _meta.paseo.provider names it without --provider.
-    const named = await bare.connection.newSession({ cwd: dir, mcpServers: [], _meta: { paseo: { provider: "fake-slow4" } } });
-    await bare.connection.prompt({ sessionId: named.sessionId, prompt: [{ type: "text", text: "hello" }] });
+    const named = await bare.agent.request("session/new", { cwd: dir, mcpServers: [], _meta: { paseo: { provider: "fake-slow4" } } });
+    await bare.agent.request("session/prompt", { sessionId: named.sessionId, prompt: [{ type: "text", text: "hello" }] });
     expect((await h.mobile.api.agents.ref(named.sessionId).refresh())!.agent.provider).toBe("fake-slow4");
   }, 60_000);
 
   test("prompt with tools: streamed, own message not echoed, kinds, no terminal content, _paseo/turn self, end_turn, steer stated", async () => {
     const client = h.bridge();
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
-    const response = await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "please use tools" }] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
+    const response = await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "please use tools" }] });
     expect(response.stopReason).toBe("end_turn");
     // The config and command updates that follow a creation are left out here (they have their own tests).
     const updates = client.updates(sessionId).filter((u) => !["config_option_update", "current_mode_update", "available_commands_update"].includes(u.update.sessionUpdate));
@@ -102,15 +102,15 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     expect(turns(client, sessionId)).toEqual(["started:self", "completed:self"]);
     // The first prompt created the agent with it; a later one states its active-turn behaviour.
     expect(client.stderr).toContain('"creating":true');
-    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
+    expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
     expect(client.stderr).toContain('"activeTurnBehavior":"steer"');
   }, 60_000);
 
   test("usage from the snapshot: usage_update with used and size, no cost", async () => {
     const client = h.bridge();
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
-    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "usage" }] })).stopReason).toBe("end_turn");
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
+    expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "usage" }] })).stopReason).toBe("end_turn");
     const usage = client.updates(sessionId).flatMap((u) => (u.update.sessionUpdate === "usage_update" ? [u.update] : []));
     expect(usage).toEqual([{ sessionUpdate: "usage_update", used: 1234, size: 200000 }]);
   }, 60_000);
@@ -118,8 +118,8 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
   test("failed turn: an error with Paseo's diagnostic", async () => {
     const client = h.bridge();
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
-    const error = await caught(client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "fail" }] }));
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
+    const error = await caught(client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "fail" }] }));
     console.log(`failed turn: ${error.message} ${JSON.stringify(error.data)}`);
     expect(error.code).not.toBe(-32000);
     expect(error.data).toEqual({ paseo: { error: "turn_failed" } });
@@ -131,11 +131,11 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
   test("Cancel a held turn: Paseo reports it cancelled and the stop reason is cancelled", async () => {
     const client = h.bridge();
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
     await h.mobile.watch(sessionId);
-    const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "held" }] });
+    const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "held" }] });
     await client.waitFor(() => (client.agentText(sessionId).includes("Holding") ? true : undefined), 15_000, "the held turn");
-    await client.connection.cancel({ sessionId });
+    await client.agent.notify("session/cancel", { sessionId });
     expect((await prompt).stopReason).toBe("cancelled");
     await h.mobile.waitForEvent(sessionId, "turn_canceled");
     expect(turns(client, sessionId)).toEqual(["started:self", "cancelled:self"]);
@@ -177,7 +177,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
       try {
         await client.initialize();
         const started = Date.now();
-        const response = await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+        const response = await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
         const ms = Date.now() - started;
         const before = client.updates(agentId).filter((u) => u.update.sessionUpdate !== "usage_update");
         console.log(`load with pages of ${limit}: ${before.length} updates in ${ms} ms`);
@@ -204,7 +204,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     const client = spawnBridge(["--provider", "fake"], envWith({ PASEO_ACP_BRIDGE_PAGE_LIMIT: "1" }, h.daemon.env()));
     try {
       await client.initialize();
-      await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+      await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
       const atResponse = client.updates(agentId).length;
       await turnEnds(h.mobile, agentId, 2);
       await client.waitFor(() => (turns(client, agentId).includes("completed:other") ? true : undefined), 15_000, "the end of the foreign turn");
@@ -224,7 +224,7 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     await turnEnds(h.mobile, agentId, 1);
     const client = h.bridge();
     await client.initialize();
-    const response = await client.connection.resumeSession({ sessionId: agentId, cwd: h.cwd });
+    const response = await client.agent.request("session/resume", { sessionId: agentId, cwd: h.cwd });
     expect((response._meta as { paseo: Record<string, any> }).paseo.agentId).toBe(agentId);
     await Bun.sleep(300);
     expect(client.updates(agentId)).toHaveLength(0);
@@ -238,9 +238,9 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
   test("detach: the client leaves during a turn, the bridge exits and the turn completes in Paseo", async () => {
     const client = h.bridge();
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [], _meta: { paseo: { provider: "fake-slow4" } } });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [], _meta: { paseo: { provider: "fake-slow4" } } });
     await h.mobile.watch(sessionId);
-    void client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "slow" }] }).catch(() => undefined);
+    void client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "slow" }] }).catch(() => undefined);
     await client.waitFor(() => (client.agentText(sessionId).includes("chunk 1") ? true : undefined), 15_000, "the first chunk");
     const status = await client.close();
     expect(status).toBe(0);
@@ -253,14 +253,14 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
     const client = h.bridge();
     client.permission = { kind: "option", optionId: "yes" };
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
-    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
-    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] })).stopReason).toBe("end_turn");
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
+    expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
+    expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] })).stopReason).toBe("end_turn");
     expect(client.agentText(sessionId)).toBe("Fake reply to: helloPermission answer: yes");
     // A second plain client loads the same session: the whole conversation, from the updates alone.
     const other = h.bridge();
     await other.initialize();
-    await other.connection.loadSession({ sessionId, cwd: h.cwd, mcpServers: [] });
+    await other.agent.request("session/load", { sessionId, cwd: h.cwd, mcpServers: [] });
     const conversation = other.updates(sessionId).flatMap((u: SessionNotification) =>
       (u.update.sessionUpdate === "user_message_chunk" || u.update.sessionUpdate === "agent_message_chunk") && u.update.content.type === "text" ? [`${u.update.sessionUpdate}:${u.update.content.text}`] : [],
     );
@@ -273,9 +273,9 @@ describe.skipIf(!gate.enabled)(`sessions against a scratch daemon${gate.enabled 
       const agentId = await h.mobile.create(h.cwd, "fake-slow15/default", "cut");
       const client = h.bridge(["--host", proxy.listen], { PASEO_HOME: undefined });
       await client.initialize();
-      await client.connection.resumeSession({ sessionId: agentId, cwd: h.cwd });
+      await client.agent.request("session/resume", { sessionId: agentId, cwd: h.cwd });
       let answeredAt = 0;
-      const prompt = client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then((r) => {
+      const prompt = client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "slow" }] }).then((r) => {
         answeredAt = Date.now();
         return r;
       });

@@ -42,7 +42,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "1.5.0",
+    "@agentclientprotocol/sdk": "2.14.0",
     "@getpaseo/client": "0.20.3",
     "@getpaseo/protocol": "0.20.3"
   },

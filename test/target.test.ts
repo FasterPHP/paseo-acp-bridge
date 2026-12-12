@@ -242,7 +242,7 @@ describe("Credentials", () => {
       const client = spawnBridge([...args], envWith(vars));
       try {
         const initialize = await client.initialize();
-        const list = await caught(client.connection.listSessions({}));
+        const list = await caught(client.agent.request("session/list", {}));
         const everything = JSON.stringify({ initialize, list }) + client.stderr;
         expect(client.stderr).toContain("unreachable");
         expect(everything).not.toContain("s3cret");

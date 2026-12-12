@@ -4,12 +4,12 @@
 // `_paseo/connection` notifications, and hands every session method to a `SessionHandler`
 // (src/sessions.ts).
 import {
-  AgentSideConnection,
+  agent,
   PROTOCOL_VERSION,
   RequestError,
-  type Agent,
+  type AgentConnection,
+  type AgentContext,
   type ClientCapabilities,
-  type InitializeRequest,
   type InitializeResponse,
   type Stream,
 } from "@agentclientprotocol/sdk";
@@ -47,7 +47,7 @@ export interface BridgeOptions {
 }
 
 export interface Bridge {
-  readonly connection: AgentSideConnection;
+  readonly connection: AgentConnection;
   readonly context: BridgeContext;
   /** Resolves when the client has gone and the bridge has detached. */
   readonly finished: Promise<void>;
@@ -83,11 +83,11 @@ export function startBridge(options: BridgeOptions): Bridge {
   const log = options.log ?? new DebugLog(false);
   let clientCapabilities: ClientCapabilities | undefined;
   let initialised = false;
-  let connection!: AgentSideConnection;
+  let connection!: AgentConnection;
 
   const context: BridgeContext = {
-    get client() {
-      return connection;
+    get client(): AgentContext {
+      return connection.client;
     },
     daemon,
     connection: () => {
@@ -101,7 +101,7 @@ export function startBridge(options: BridgeOptions): Bridge {
     clientCapabilities: () => clientCapabilities,
     notify: async (method, params) => {
       try {
-        await connection.notify(method, params);
+        await connection.client.notify(method, params);
       } catch (error) {
         log.log("notification failed", { method, error: error instanceof Error ? error.message : String(error) });
       }
@@ -119,8 +119,26 @@ export function startBridge(options: BridgeOptions): Bridge {
     return run();
   };
 
-  const agent: Agent = {
-    initialize: async (params: InitializeRequest) => {
+  /** Custom methods take their params as sent; each handler checks what it reads. */
+  const rawParams = (params: unknown): Record<string, unknown> => (params !== null && typeof params === "object" ? (params as Record<string, unknown>) : {});
+
+  const importSessionMethod = async (params: Record<string, unknown>) => {
+    const { provider, sessionId, cwd, workspaceId, newWorkspace } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown; workspaceId?: unknown; newWorkspace?: unknown };
+    if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
+      throw RequestError.invalidParams(undefined, "`_paseo/import` needs provider, sessionId and cwd, all strings");
+    }
+    if ((workspaceId !== undefined && (typeof workspaceId !== "string" || workspaceId === "")) || (newWorkspace !== undefined && typeof newWorkspace !== "boolean")) {
+      throw RequestError.invalidParams(undefined, "`_paseo/import`: workspaceId is a non-empty string and newWorkspace a boolean");
+    }
+    if (workspaceId !== undefined && newWorkspace === true) throw RequestError.invalidParams(undefined, "`_paseo/import` takes workspaceId or newWorkspace, not both");
+    const workspace = newWorkspace === true ? ({ kind: "new" } as const) : workspaceId !== undefined ? ({ kind: "join", id: workspaceId as string } as const) : undefined;
+    // Confirming the import is the caller's duty: the method never asks.
+    return needsDaemon(IMPORT_METHOD, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd, ...(workspace !== undefined ? { workspace } : {}) }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
+  };
+
+  // Any other method gets "method not found" from the SDK; any other notification reaches the fallback.
+  const app = agent({ name: "paseo-acp-bridge" })
+    .onRequest("initialize", async ({ params }) => {
       const started = Date.now();
       await options.detection;
       clientCapabilities = params.clientCapabilities;
@@ -128,43 +146,31 @@ export function startBridge(options: BridgeOptions): Bridge {
       const response = initializeResponse(daemon, options.defaultProvider);
       log.log("initialize", { ms: Date.now() - started, daemon: daemon.info() });
       return response;
-    },
-    authenticate: async () => {
-      // No authentication methods are advertised; Paseo's own credentials are the bridge's business.
-      return {};
-    },
-    listSessions: (params) => needsDaemon("session/list", () => handler.listSessions(params, context)),
-    newSession: (params) => needsDaemon("session/new", () => handler.newSession(params, context)),
-    loadSession: (params) => needsDaemon("session/load", () => handler.loadSession(params, context)),
-    resumeSession: (params) => needsDaemon("session/resume", () => handler.resumeSession(params, context)),
-    prompt: (params) => needsDaemon("session/prompt", () => handler.prompt(params, context)),
-    cancel: (params) => handler.cancel(params, context),
-    setSessionConfigOption: (params) => needsDaemon("session/set_config_option", () => (handler.setConfigOption ? handler.setConfigOption(params, context) : Promise.reject(RequestError.methodNotFound("session/set_config_option")))),
-    setSessionMode: (params) => needsDaemon("session/set_mode", () => (handler.setMode ? handler.setMode(params, context) : Promise.reject(RequestError.methodNotFound("session/set_mode")))),
-    extMethod: async (method, params) => {
-      if (method === PROVIDERS_LIST_METHOD && handler.listProviders) return needsDaemon(method, () => handler.listProviders!(context));
-      if (method === WORKSPACES_LIST_METHOD && handler.listWorkspaces) return needsDaemon(method, () => handler.listWorkspaces!(context));
-      if (method === IMPORT_METHOD) {
-        const { provider, sessionId, cwd, workspaceId, newWorkspace } = params as { provider?: unknown; sessionId?: unknown; cwd?: unknown; workspaceId?: unknown; newWorkspace?: unknown };
-        if (typeof provider !== "string" || typeof sessionId !== "string" || typeof cwd !== "string" || provider === "" || sessionId === "" || cwd === "") {
-          throw RequestError.invalidParams(undefined, "`_paseo/import` needs provider, sessionId and cwd, all strings");
-        }
-        if ((workspaceId !== undefined && (typeof workspaceId !== "string" || workspaceId === "")) || (newWorkspace !== undefined && typeof newWorkspace !== "boolean")) {
-          throw RequestError.invalidParams(undefined, "`_paseo/import`: workspaceId is a non-empty string and newWorkspace a boolean");
-        }
-        if (workspaceId !== undefined && newWorkspace === true) throw RequestError.invalidParams(undefined, "`_paseo/import` takes workspaceId or newWorkspace, not both");
-        const workspace = newWorkspace === true ? ({ kind: "new" } as const) : workspaceId !== undefined ? ({ kind: "join", id: workspaceId as string } as const) : undefined;
-        // Confirming the import is the caller's duty: the method never asks.
-        return needsDaemon(method, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd, ...(workspace !== undefined ? { workspace } : {}) }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
-      }
-      throw RequestError.methodNotFound(method);
-    },
-    extNotification: async (method) => {
+    })
+    // No authentication methods are advertised; Paseo's own credentials are the bridge's business.
+    .onRequest("authenticate", async () => ({}))
+    .onRequest("session/list", ({ params }) => needsDaemon("session/list", () => handler.listSessions(params, context)))
+    .onRequest("session/new", ({ params }) => needsDaemon("session/new", () => handler.newSession(params, context)))
+    .onRequest("session/load", ({ params }) => needsDaemon("session/load", () => handler.loadSession(params, context)))
+    .onRequest("session/resume", ({ params }) => needsDaemon("session/resume", () => handler.resumeSession(params, context)))
+    .onRequest("session/prompt", ({ params }) => needsDaemon("session/prompt", () => handler.prompt(params, context)))
+    .onNotification("session/cancel", ({ params }) => handler.cancel(params, context))
+    .onRequest("session/set_config_option", ({ params }) => needsDaemon("session/set_config_option", () => (handler.setConfigOption ? handler.setConfigOption(params, context) : Promise.reject(RequestError.methodNotFound("session/set_config_option")))))
+    .onRequest("session/set_mode", ({ params }) => needsDaemon("session/set_mode", () => (handler.setMode ? handler.setMode(params, context) : Promise.reject(RequestError.methodNotFound("session/set_mode")))))
+    .onRequest(PROVIDERS_LIST_METHOD, rawParams, () => {
+      if (!handler.listProviders) throw RequestError.methodNotFound(PROVIDERS_LIST_METHOD);
+      return needsDaemon(PROVIDERS_LIST_METHOD, () => handler.listProviders!(context));
+    })
+    .onRequest(WORKSPACES_LIST_METHOD, rawParams, () => {
+      if (!handler.listWorkspaces) throw RequestError.methodNotFound(WORKSPACES_LIST_METHOD);
+      return needsDaemon(WORKSPACES_LIST_METHOD, () => handler.listWorkspaces!(context));
+    })
+    .onRequest(IMPORT_METHOD, rawParams, ({ params }) => importSessionMethod(params))
+    .onNotification("*", ({ method }) => {
       log.log("extension notification ignored", { method });
-    },
-  };
+    });
 
-  connection = new AgentSideConnection(() => agent, options.stream);
+  connection = app.connect(options.stream);
 
   daemon.onConnectionChange((notice: ConnectionNotice) => {
     // Before `initialize` the client cannot know what the notification is about; the state is in

@@ -2,7 +2,7 @@
 // adapter's connection state is driven by the test, and the agents are fakes. The scenario against
 // a real scratch daemon with a password is in test/given-up.paseo.test.ts.
 import { describe, expect, test } from "bun:test";
-import { ClientSideConnection, PROTOCOL_VERSION, type Client } from "@agentclientprotocol/sdk";
+import { client as clientApp, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { startBridge } from "../src/agent.ts";
 import { Daemon } from "../src/daemon.ts";
 import type { PaseoConnection, PaseoConnectionState } from "../src/paseo-adapter.ts";
@@ -67,12 +67,11 @@ function setup() {
   const toClient = new TransformStream();
   const notifications: { method: string; params: unknown }[] = [];
   startBridge({ stream: { writable: toClient.writable, readable: toAgent.readable }, daemon, handler: createSessionHandler(), defaultProvider: "fake", detection: daemon.detect() });
-  const client: Client = {
-    requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
-    sessionUpdate: async () => undefined,
-    extNotification: async (method, params) => void notifications.push({ method, params }),
-  };
-  const connection = new ClientSideConnection(() => client, { writable: toAgent.writable, readable: toClient.readable });
+  const connection = clientApp()
+    .onRequest("session/request_permission", async () => ({ outcome: { outcome: "cancelled" } }))
+    .onNotification("session/update", async () => undefined)
+    .onNotification("*", ({ method, params }) => void notifications.push({ method, params }))
+    .connect({ writable: toAgent.writable, readable: toClient.readable }).agent;
   return { first, second, daemon, connection, notifications };
 }
 
@@ -81,7 +80,7 @@ const states = (notifications: { method: string; params: unknown }[]) => notific
 describe("A connection the SDK gives up on", () => {
   test("Given up: the client receives _paseo/connection disconnected exactly once", async () => {
     const { first, daemon, connection, notifications } = setup();
-    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    await connection.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
     first.set({ status: "disconnected", reason: "Incorrect password" });
     first.set({ status: "disconnected", reason: "Incorrect password" });
     await Bun.sleep(50);
@@ -92,9 +91,9 @@ describe("A connection the SDK gives up on", () => {
 
   test("Prompt open when the connection is given up: it fails with daemon_auth_failed naming the target and PASEO_PASSWORD, and nothing else is sent for it", async () => {
     const { first, daemon, connection, notifications } = setup();
-    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-    await connection.resumeSession({ sessionId: "a1", cwd: "/tmp" });
-    const prompt = caught(connection.prompt({ sessionId: "a1", prompt: [{ type: "text", text: "hello" }] }));
+    await connection.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    await connection.request("session/resume", { sessionId: "a1", cwd: "/tmp" });
+    const prompt = caught(connection.request("session/prompt", { sessionId: "a1", prompt: [{ type: "text", text: "hello" }] }));
     await Bun.sleep(100);
     expect(first.sends).toEqual(["hello"]);
     first.set({ status: "disconnected", reason: "Incorrect password" });
@@ -110,13 +109,13 @@ describe("A connection the SDK gives up on", () => {
 
   test("a session is bound again on the next connection and its prompt goes out on it, after the connection is back", async () => {
     const { first, second, daemon, connection, notifications } = setup();
-    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-    await connection.resumeSession({ sessionId: "a1", cwd: "/tmp" });
+    await connection.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    await connection.request("session/resume", { sessionId: "a1", cwd: "/tmp" });
     expect(first.subscriptions).toEqual(["first"]);
     first.set({ status: "disconnected", reason: "Incorrect password" });
     await Bun.sleep(50);
     // The next daemon-needing call connects afresh and binds the session to the new connection.
-    const prompt = connection.prompt({ sessionId: "a1", prompt: [{ type: "text", text: "again" }] });
+    const prompt = connection.request("session/prompt", { sessionId: "a1", prompt: [{ type: "text", text: "again" }] });
     await Bun.sleep(300);
     expect(second.subscriptions).toEqual(["second"]);
     expect(second.sends).toEqual(["again"]);

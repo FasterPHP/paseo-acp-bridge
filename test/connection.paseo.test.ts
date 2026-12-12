@@ -58,7 +58,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       expect(meta.daemon.startCommand).toBe(`paseo daemon start --home ${daemon.home}`);
       expect(meta.daemon.serverId).toBeUndefined();
       expect(meta.serverId).toBeUndefined();
-      const error = await caught(client.connection.listSessions({}));
+      const error = await caught(client.agent.request("session/list", {}));
       console.log(`session/list while stopped: ${error.message}`);
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
     } finally {
@@ -74,7 +74,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
     const client = spawnBridge(["--provider", "fake"], daemon.env());
     try {
       await client.initialize();
-      const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
+      const error = await caught(client.agent.request("session/new", { cwd: daemon.home, mcpServers: [] }));
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
       expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: \`paseo daemon start --home ${daemon.home}\``);
     } finally {
@@ -134,7 +134,7 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       const connection = () => client.notifications("_paseo/connection").map((entry) => (entry.params as { state: string }).state);
       await client.waitFor(() => (connection().includes("reconnecting") ? true : undefined), 15_000, "reconnecting");
       await Bun.sleep(3000);
-      const error = await caught(client.connection.newSession({ cwd: daemon.home, mcpServers: [] }));
+      const error = await caught(client.agent.request("session/new", { cwd: daemon.home, mcpServers: [] }));
       expect(error.message).toBe(`Paseo is not running (home ${daemon.home}); start it with: \`paseo daemon start --home ${daemon.home}\``);
       expect(error.message).not.toContain("reconnecting");
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `home ${daemon.home}` } });
@@ -158,15 +158,15 @@ describe.skipIf(!gate.enabled)(`connection against a scratch daemon${gate.enable
       const connection = () => client.notifications("_paseo/connection").map((entry) => (entry.params as { state: string }).state);
       await client.waitFor(() => (connection().includes("reconnecting") ? true : undefined), 10_000, "reconnecting");
       // While the proxy refuses, nothing accepts: the daemon looks gone.
-      const during = await caught(client.connection.listSessions({}));
+      const during = await caught(client.agent.request("session/list", {}));
       expect(during.message).toBe(`Paseo is not reachable (tcp://${proxy.listen}); check the host and that its daemon is running`);
       await proxy.restored();
-      const error = await caught(client.connection.listSessions({}));
+      const error = await caught(client.agent.request("session/list", {}));
       expect(error.message).toStartWith("Lost the connection to Paseo");
       expect(error.message).toContain("reconnecting");
       expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: `tcp://${proxy.listen}` } });
       await client.waitFor(() => (connection().includes("connected") ? true : undefined), 30_000, "connected");
-      expect((await client.connection.listSessions({})).sessions).toEqual([]);
+      expect((await client.agent.request("session/list", {})).sessions).toEqual([]);
     } finally {
       await client.close();
       await proxy.close();

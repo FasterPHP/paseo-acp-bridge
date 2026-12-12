@@ -61,7 +61,7 @@ describe.skipIf(!gate.enabled)(`given-up connection against a scratch daemon wit
     clients.push(bridge);
     const initialize = await bridge.initialize();
     expect((initialize.agentCapabilities?._meta as { paseo: { daemon: { state: string } } }).paseo.daemon.state).toBe("connected");
-    await bridge.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await bridge.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     const connectionStates = () => bridge.notifications("_paseo/connection").map((n) => (n.params as { state: string }).state);
 
     // The daemon comes back with another password: the bridge's is refused and the SDK gives up.
@@ -76,13 +76,13 @@ describe.skipIf(!gate.enabled)(`given-up connection against a scratch daemon wit
     await turnEnds(m2, agentId, 1, 30_000);
 
     // The credentials are still wrong: the call says so, and says it is not "not running".
-    const refused = await caught(bridge.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "too early" }] }));
+    const refused = await caught(bridge.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "too early" }] }));
     expect(refused.data).toEqual({ paseo: { error: "daemon_auth_failed", target: daemon.listen } });
     expect(refused.message).toContain("PASEO_PASSWORD");
 
     // Fixed: the daemon accepts the bridge's password again.
     await restartWith(HASH_ONE);
-    const answer = await bridge.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "after the fix" }] });
+    const answer = await bridge.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "after the fix" }] });
     expect(answer.stopReason).toBe("end_turn");
     expect(connectionStates()).toContain("connected");
     expect(connectionStates().filter((state) => state === "disconnected")).toHaveLength(1);

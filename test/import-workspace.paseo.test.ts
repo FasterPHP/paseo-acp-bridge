@@ -29,8 +29,8 @@ describe.skipIf(!gate.enabled)(`import with a workspace choice against a scratch
     try {
       await direct.initialize();
       for (let i = 0; i < 5; i++) {
-        const id = (await direct.connection.newSession({ cwd: project, mcpServers: [] })).sessionId;
-        await direct.connection.prompt({ sessionId: id, prompt: [{ type: "text", text: `turn ${i}` }] });
+        const id = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+        await direct.agent.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text: `turn ${i}` }] });
         sessions.push(id);
       }
     } finally {

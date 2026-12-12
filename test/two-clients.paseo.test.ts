@@ -50,7 +50,7 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
   async function loaded(agentId: string, client = h.bridge()): Promise<AcpTestClient> {
     await h.mobile.watch(agentId);
     await client.initialize();
-    await client.connection.loadSession({ sessionId: agentId, cwd: h.cwd, mcpServers: [] });
+    await client.agent.request("session/load", { sessionId: agentId, cwd: h.cwd, mcpServers: [] });
     return client;
   }
 
@@ -104,9 +104,9 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     const client = h.bridge();
     client.permission = { kind: "option", optionId: "yes-always" };
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
     await h.mobile.watch(sessionId);
-    expect((await client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] })).stopReason).toBe("end_turn");
+    expect((await client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] })).stopReason).toBe("end_turn");
     expect(client.agentText(sessionId)).toBe("Permission answer: yes-always");
     const requestId = h.mobile.permissions(sessionId)[0]!.requestId;
     await h.mobile.waitFor(() => mobileResolution(h.mobile, sessionId, requestId), 10_000, "the resolution");
@@ -118,12 +118,12 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     const client = h.bridge();
     client.permission = { kind: "manual" };
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
     await h.mobile.watch(sessionId);
     const outcomes: string[] = [];
     let mobileRejected = 0;
     for (let rep = 0; rep < 20; rep++) {
-      const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] });
+      const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] });
       const pending = await client.nextPermission(15_000);
       const before = h.mobile.permissions(sessionId).length;
       await h.mobile.waitFor(() => h.mobile.permissions(sessionId)[rep], 10_000, "mobile's request");
@@ -163,11 +163,11 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     const client = h.bridge();
     client.permission = { kind: "manual" };
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd: h.cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd: h.cwd, mcpServers: [] });
     await h.mobile.watch(sessionId);
-    const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] });
+    const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] });
     const pending = await client.nextPermission(15_000);
-    await client.connection.cancel({ sessionId });
+    await client.agent.notify("session/cancel", { sessionId });
     pending.cancel();
     expect((await prompt).stopReason).toBe("cancelled");
     await h.mobile.waitForEvent(sessionId, "turn_canceled");
@@ -184,9 +184,9 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     const client = await loaded(agentId);
     await h.mobile.prompt(agentId, "held");
     // At once, before the bridge's client has seen the turn start: the snapshot refuses it.
-    const early = await caught(client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello early" }] }));
+    const early = await caught(client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "hello early" }] }));
     await client.waitFor(() => (turns(client, agentId).includes("started:other") ? true : undefined), 15_000, "the foreign turn");
-    const late = await caught(client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello late" }] }));
+    const late = await caught(client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "hello late" }] }));
     for (const error of [early, late]) {
       expect(error.code).toBe(-32603);
       expect(error.data).toMatchObject({ paseo: { error: "turn_running" } });
@@ -200,7 +200,7 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     await h.mobile.cancel(agentId);
     await turnEnds(h.mobile, agentId, 1);
     // Idle again: the client's prompt goes through.
-    expect((await client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
+    expect((await client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
   }, 60_000);
 
   test("Cancel another client's turn: mobile's held turn is cancelled by the bridge client's session/cancel, with origin other", async () => {
@@ -209,20 +209,20 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     await h.mobile.prompt(agentId, "held");
     await client.waitFor(() => (turns(client, agentId).includes("started:other") ? true : undefined), 15_000, "the foreign turn");
     expect(client.stderr).not.toContain("cancelling a turn started elsewhere");
-    await client.connection.cancel({ sessionId: agentId });
+    await client.agent.notify("session/cancel", { sessionId: agentId });
     await h.mobile.waitForEvent(agentId, "turn_canceled");
     await client.waitFor(() => (turns(client, agentId).includes("cancelled:other") ? true : undefined), 15_000, "the cancelled end");
     expect(turns(client, agentId)).toEqual(["started:other", "cancelled:other"]);
     expect(client.stderr).toContain("cancelling a turn started elsewhere");
     // The agent is idle again: the client's own prompt goes through.
-    expect((await client.connection.prompt({ sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
+    expect((await client.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
   }, 60_000);
 
   test("Nothing running: session/cancel on an idle agent sends nothing to the daemon", async () => {
     const agentId = await h.mobile.create(h.cwd);
     const client = await loaded(agentId);
     const before = h.mobile.streamEvents(agentId).length;
-    await client.connection.cancel({ sessionId: agentId });
+    await client.agent.notify("session/cancel", { sessionId: agentId });
     await client.waitFor(() => (client.stderr.includes("cancel ignored: no turn is running") ? true : undefined), 15_000, "the ignored cancel");
     await Bun.sleep(500);
     expect(h.mobile.streamEvents(agentId, "turn_canceled")).toHaveLength(0);

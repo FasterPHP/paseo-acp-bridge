@@ -414,12 +414,12 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const key = JSON.stringify(configOptions);
     if (key !== config.lastSent) {
       config.lastSent = key;
-      await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
+      await context.client.notify("session/update", { sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
     }
     const mode = modes?.currentModeId ?? null;
     if (mode !== null && mode !== config.lastMode) {
       config.lastMode = mode;
-      await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: mode } });
+      await context.client.notify("session/update", { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: mode } });
     }
   }
 
@@ -471,7 +471,7 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const key = JSON.stringify(commands);
     if (key === config.lastCommands) return;
     config.lastCommands = key;
-    await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: commands } });
+    await context.client.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: commands } });
   }
 
   function laterCommands(context: BridgeContext, sessionId: string): void {
@@ -773,8 +773,8 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       entry.chosen.clear();
       context.log.log("provider chosen", { sessionId, provider: value });
       const { configOptions, modes } = pendingOptions(context, entry);
-      await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
-      if (modes) await context.client.sessionUpdate({ sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: modes.currentModeId } });
+      await context.client.notify("session/update", { sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
+      if (modes) await context.client.notify("session/update", { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: modes.currentModeId } });
       return configOptions;
     }
     if (configs.has(sessionId) && sessions.has(sessionId)) {

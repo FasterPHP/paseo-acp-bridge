@@ -13,7 +13,7 @@ function setup(options: { up?: boolean; withConnection?: boolean } = {}) {
     agentId: "a1",
     handle: handle as never,
     io: {
-      client: { sessionUpdate: async () => undefined } as never,
+      client: { notify: async () => undefined } as never,
       notify: async () => undefined,
       log: new DebugLog(false),
       connection: () => ({}) as never,

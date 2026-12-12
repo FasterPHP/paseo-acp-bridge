@@ -51,7 +51,7 @@ describe.skipIf(!gate.enabled)(`permissions against a scratch daemon${gate.enabl
     const resumer = bridge();
     await resumer.initialize();
     let seenBefore = -1;
-    await resumer.connection.resumeSession({ sessionId: agentId, cwd }).then(() => {
+    await resumer.agent.request("session/resume", { sessionId: agentId, cwd }).then(() => {
       seenBefore = permissionRequests(resumer).length;
     });
     expect(seenBefore).toBe(0);
@@ -61,7 +61,7 @@ describe.skipIf(!gate.enabled)(`permissions against a scratch daemon${gate.enabl
 
     const loader = bridge();
     await loader.initialize();
-    await loader.connection.loadSession({ sessionId: agentId, cwd, mcpServers: [] });
+    await loader.agent.request("session/load", { sessionId: agentId, cwd, mcpServers: [] });
     await loader.waitFor(() => (permissionRequests(loader).length > 0 ? true : undefined), 15_000, "the request after the load");
     await Bun.sleep(500);
     expect(permissionRequests(loader)).toHaveLength(1);
@@ -82,9 +82,9 @@ describe.skipIf(!gate.enabled)(`permissions against a scratch daemon${gate.enabl
   test("Only allow and deny: a request with exactly those two actions is offered as allow_once and reject_once", async () => {
     const client = bridge("fakeb");
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd, mcpServers: [] });
     await mobile.watch(sessionId);
-    const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] });
+    const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] });
     const pending = await client.nextPermission(15_000);
     await mobile.waitForEvent(sessionId, "permission_requested");
     const actions = mobile.permissions(sessionId)[0]!;
@@ -101,9 +101,9 @@ describe.skipIf(!gate.enabled)(`permissions against a scratch daemon${gate.enabl
   test("Persistent action present: allow, a persistent allow action and deny are offered in that order, the second allow_always, and choosing it sends its ID to Paseo", async () => {
     const client = bridge("fake");
     await client.initialize();
-    const { sessionId } = await client.connection.newSession({ cwd, mcpServers: [] });
+    const { sessionId } = await client.agent.request("session/new", { cwd, mcpServers: [] });
     await mobile.watch(sessionId);
-    const prompt = client.connection.prompt({ sessionId, prompt: [{ type: "text", text: "permission" }] });
+    const prompt = client.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission" }] });
     const pending = await client.nextPermission(15_000);
     await mobile.waitForEvent(sessionId, "permission_requested");
     const request = mobile.permissions(sessionId)[0]!;

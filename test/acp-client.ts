@@ -7,10 +7,11 @@
 // It never answers on its own for a request the agent withdrew: a `$/cancel_request` for an open
 // permission resolves it as `cancelled`, and the record keeps both.
 import {
-  ClientSideConnection,
+  client,
   ndJsonStream,
   PROTOCOL_VERSION,
-  type Client,
+  type ClientConnection,
+  type ClientContext,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -54,11 +55,12 @@ export class AcpTestClient {
   readonly pending: PendingPermission[] = [];
   stderr = "";
   permission: PermissionPolicy;
-  readonly connection: ClientSideConnection;
+  /** The connection handle (`closed`, `close()`). */
+  readonly connection: ClientConnection;
+  /** The agent's side of the connection: `request(method, params)` and `notify(method, params)`. */
+  readonly agent: ClientContext;
   readonly process: Subprocess<"pipe", "pipe", "pipe">;
   private readonly waiters = new Set<() => void>();
-  /** The JSON-RPC IDs of permission requests not yet handed to the handler, in arrival order. */
-  private readonly openRequests: (string | number)[] = [];
   private readonly withdrawn = new Set<string | number>();
   /** The permission requests `nextPermission` has returned. */
   private readonly handedOut = new Set<PendingPermission>();
@@ -98,9 +100,16 @@ export class AcpTestClient {
         }),
       ),
     };
-    this.connection = new ClientSideConnection(() => this.handlers(), stream);
+    this.connection = client({ name: "acp-test-client" })
+      .onRequest("session/request_permission", ({ params, requestId }) => this.onPermission(params, requestId))
+      .onNotification("session/update", ({ params }) => {
+        this.received.push({ kind: "update", at: Date.now(), params });
+        this.wake();
+      })
+      .connect(stream);
+    this.agent = this.connection.agent;
     // A closed connection is expected when the agent exits; requests still open reject on their own.
-    void (this.connection as { closed?: Promise<unknown> }).closed?.catch(() => undefined);
+    void this.connection.closed.catch(() => undefined);
   }
 
   static spawn(options: AcpTestClientOptions): AcpTestClient {
@@ -120,30 +129,13 @@ export class AcpTestClient {
     } else if ("id" in message && message.id !== undefined && message.id !== null) {
       const id = message.id as string | number;
       this.received.push({ kind: "request", at, id, method, params: message.params });
-      if (method === "session/request_permission") this.openRequests.push(id);
     } else if (method !== "session/update") {
       this.received.push({ kind: "notification", at, method, params: message.params });
     }
     this.wake();
   }
 
-  private handlers(): Client {
-    return {
-      requestPermission: (params) => this.onPermission(params),
-      sessionUpdate: (params) => {
-        this.received.push({ kind: "update", at: Date.now(), params });
-        this.wake();
-      },
-      extNotification: () => undefined,
-      extMethod: async (method) => {
-        throw new Error(`the test client has no method ${method}`);
-      },
-    };
-  }
-
-  private onPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse> {
-    // The SDK calls the handler in arrival order, so the first ID not yet handed out is this request's.
-    const jsonRpcId = this.openRequests.shift();
+  private onPermission(request: RequestPermissionRequest, jsonRpcId: string | number | null): Promise<RequestPermissionResponse> {
     let resolve!: (response: RequestPermissionResponse) => void;
     const settled = new Promise<RequestPermissionResponse>((done) => (resolve = done));
     let done = false;
@@ -154,7 +146,7 @@ export class AcpTestClient {
       this.wake();
     };
     const entry: PendingPermission = {
-      jsonRpcId,
+      jsonRpcId: jsonRpcId ?? undefined,
       request,
       settled,
       answer: (optionId) => finish({ outcome: { outcome: "selected", optionId } }),
@@ -163,7 +155,7 @@ export class AcpTestClient {
     this.pending.push(entry);
     this.wake();
     const policy = this.permission;
-    if (jsonRpcId !== undefined && this.withdrawn.has(jsonRpcId)) entry.cancel();
+    if (jsonRpcId !== null && this.withdrawn.has(jsonRpcId)) entry.cancel();
     else if (policy.kind === "option") entry.answer(policy.optionId);
     else if (policy.kind === "cancelled") entry.cancel();
     else if (policy.kind === "function") void Promise.resolve(policy.answer(request)).then(finish);
@@ -224,7 +216,7 @@ export class AcpTestClient {
   }
 
   initialize(): Promise<InitializeResponse> {
-    return this.connection.initialize({
+    return this.agent.request("initialize", {
       protocolVersion: PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "acp-test-client", version: "0.0.0" },
