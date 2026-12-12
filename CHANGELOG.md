@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- The bridge now uses version 2.14.0 of the Agent Client Protocol library (it was 1.5.0). Clients see no change, except that a request sent before `initialize` is now refused with -32600 (Invalid Request); every ACP client initialises first.
+
 ## 0.3.1
 
 - Built and tested against Paseo 0.20.3 (`@getpaseo/client` and `@getpaseo/protocol` 0.20.3, pinned exactly; was 0.18.1).
