@@ -28,6 +28,7 @@ import {
   type SetSessionModeResponse,
 } from "@agentclientprotocol/sdk";
 import type { Daemon } from "./daemon.ts";
+import type { RestorePlacement } from "./archive.ts";
 import type { WorkspaceScope } from "./workspaces.ts";
 import type { DebugLog } from "./log.ts";
 import type { PaseoConnection } from "./paseo-adapter.ts";
@@ -67,6 +68,8 @@ export interface SessionHandler {
   setMode?(params: SetSessionModeRequest, context: BridgeContext): Promise<SetSessionModeResponse>;
   /** `_paseo/providers/list`. */
   listProviders?(context: BridgeContext): Promise<Record<string, unknown>>;
+  /** `_paseo/restore`: brings an archived session back. */
+  restoreSession?(params: { readonly sessionId: string; readonly placement?: RestorePlacement }, context: BridgeContext): Promise<Record<string, unknown>>;
   /** `_paseo/workspaces/list`; later changes go to the client as `_paseo/workspaces_changed`. */
   listWorkspaces?(context: BridgeContext): Promise<Record<string, unknown>>;
   /** The daemon connection was given up on (credentials refused): fail every open prompt with `error` and forget the dead handles. */

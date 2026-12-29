@@ -22,6 +22,7 @@ export const BRIDGE_ERROR_CODES = [
   "session_open",
   "already_imported",
   "import_failed",
+  "restore_failed",
 ] as const;
 
 export type BridgeErrorCode = (typeof BRIDGE_ERROR_CODES)[number];

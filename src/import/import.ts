@@ -14,7 +14,7 @@ export interface ImportRequest {
   readonly provider: string;
   readonly sessionId: string;
   readonly cwd: string;
-  /** Where the agent goes: absent for the folder's existing workspace, else a new one in `cwd` or the workspace with this ID. */
+  /** Where the agent goes: a new workspace in `cwd` (also when absent), or the workspace with this ID. */
   readonly workspace?: ImportWorkspace;
 }
 
@@ -82,18 +82,11 @@ export async function importSession(connection: PaseoConnection, request: Import
   const check = await checkOpenSession(request.provider, request.sessionId, options.context);
   if (check.state === "open") throw bridgeError("session_open", sessionOpenMessage(request.sessionId, check), options.target);
   if (options.confirm && !(await options.confirm(check))) throw new ImportDeclined("The import was declined");
-  let workspaceId: string | undefined;
-  if (request.workspace?.kind === "join") workspaceId = request.workspace.id;
-  if (request.workspace?.kind === "new") {
-    // `workspaces.create` with a directory source always makes a fresh workspace, where the import's `cwd` alone joins the folder's existing one.
-    try {
-      workspaceId = (await connection.api.workspaces.create({ source: { kind: "directory", path: request.cwd } })).id;
-    } catch (error) {
-      throw bridgeError("workspace_unavailable", `Paseo at ${options.target} could not create a workspace in ${request.cwd}: ${reasonOf(error)}`, options.target);
-    }
-  }
+  // Never without a placement: by the folder alone Paseo would restore the folder's archived workspace,
+  // with every agent archived with it. A new workspace it makes itself is removed again if the import fails.
+  const placement = request.workspace?.kind === "join" ? { workspaceId: request.workspace.id } : { newWorkspace: true };
   try {
-    const agent = await connection.importAgent({ provider: request.provider, sessionId: request.sessionId, cwd: request.cwd, ...(workspaceId !== undefined ? { workspaceId } : {}) });
+    const agent = await connection.importAgent({ provider: request.provider, sessionId: request.sessionId, cwd: request.cwd, ...placement });
     return { sessionId: agent.id, check };
   } catch (error) {
     const reason = reasonOf(error);

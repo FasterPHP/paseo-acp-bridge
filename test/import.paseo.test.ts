@@ -176,6 +176,10 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
       expect(answer.check.state).toBe("unknown");
       expect(answer.check.reason).toContain("cannot tell");
       expect(await agentsOf(sessions.D!)).toBe(1);
+      // With neither newWorkspace nor workspaceId it gets a workspace of its own.
+      const workspaceId = (await connection.api.agents.ref(answer.sessionId).refresh())!.agent.workspaceId;
+      const shared = (await connection.api.agents.list({ filter: { includeArchived: true } })).entries.filter((entry) => entry.agent.workspaceId === workspaceId);
+      expect(shared).toHaveLength(1);
       const again = await caught(client.agent.request("_paseo/import", { provider: "fake", sessionId: sessions.D!, cwd: project }));
       expect(again.data).toMatchObject({ paseo: { error: "already_imported" } });
     } finally {

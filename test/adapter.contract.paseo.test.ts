@@ -88,6 +88,27 @@ describe.skipIf(!gate.enabled)(`adapter contract against a scratch daemon${gate.
     }
   }, 60_000);
 
+  test("an archived workspace: its time, the agents archived with it, whether it can be restored, and the restore", async () => {
+    const workspace = await connection.api.workspaces.create({ source: { kind: "directory", path: cwd } });
+    const make = async () => (await workspace.agents.create({ config: { provider: "fake/default" } })).id;
+    const [early, ...together] = [await make(), await make(), await make(), await make()];
+    await connection.api.agents.ref(early!).archive();
+    await Bun.sleep(20);
+    expect(await connection.archivedWorkspace(workspace.id)).toBeNull();
+    expect(await connection.archivedWorkspace("wks_none")).toBeNull();
+    await connection.api.workspaces.archive(workspace.id, { force: true });
+    const archived = await connection.archivedWorkspace(workspace.id);
+    expect(archived).toMatchObject({ id: workspace.id });
+    expect((await connection.agentsArchivedWith(archived!)).sort()).toEqual([...together].sort());
+    expect(Number.isNaN(Date.parse(archived!.archivedAt))).toBe(false);
+    expect(await connection.canRestoreWorkspace(workspace.id)).toBe(true);
+    await connection.restoreWorkspace(workspace.id);
+    expect(await connection.archivedWorkspace(workspace.id)).toBeNull();
+    // The rule the adapter applies is the one Paseo restores by.
+    const back = await Promise.all([early!, ...together].map(async (id) => !(await connection.api.agents.ref(id).refresh())!.agent.archivedAt));
+    expect(back).toEqual([false, true, true, true]);
+  }, 30_000);
+
   test("timeline refetch returns projected entries with cursors", async () => {
     const agentId = await mobile.create(cwd);
     await mobile.watch(agentId);

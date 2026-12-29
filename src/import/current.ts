@@ -29,7 +29,7 @@ function latestCommand(provider: string, cwd?: string, workspace?: CurrentWorksp
   return ["paseo-acp-bridge", "import", "--latest", "--provider", provider, ...(cwd === undefined ? [] : ["--cwd", cwd]), ...workspaceArgs(workspace)].map(shellWord).join(" ");
 }
 
-const WORKSPACE_HINT = "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.";
+const WORKSPACE_HINT = "Add --workspace <name> to join another of this folder's workspaces instead.";
 
 /** `[label]` heading a command when there are several candidates. */
 function labelOf(candidate: ProviderCandidate): string {
@@ -40,7 +40,9 @@ function labelOf(candidate: ProviderCandidate): string {
  * @param paseoHome the Paseo home whose `config.json` names the provider IDs to use; absent for a
  *   remote target, where the provider is used as given.
  */
-export async function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean, paseoHome?: string, workspace?: CurrentWorkspace): Promise<CurrentOutcome> {
+export async function describeCurrent(provider: string, env: HandoverEnv, cwd: string, json: boolean, paseoHome?: string, choice?: CurrentWorkspace): Promise<CurrentOutcome> {
+  // Said in full although it is the default: another, older bridge may run the command.
+  const workspace: CurrentWorkspace = choice ?? { kind: "new" };
   // A custom provider (`claude-acp`) is read through its harness's rows.
   const rows = rowProviderFor(provider, paseoHome);
   const importable = importableOf(rows);
@@ -77,7 +79,7 @@ export async function describeCurrent(provider: string, env: HandoverEnv, cwd: s
       if (found.found) lines.push(`     (or, from ${dir}: ${latestCommand(candidate.provider, undefined, workspace)})`);
     }
   }
-  if (workspace === undefined) lines.push(WORKSPACE_HINT);
+  if (choice === undefined) lines.push(WORKSPACE_HINT);
   if (found.found && found.note !== undefined) lines.push(`Note: ${found.note}.`);
   lines.push(
     "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",

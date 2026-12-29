@@ -35,7 +35,7 @@ function terminal(answer: string | null = null, cwd = "/tmp/here") {
 }
 
 function counting() {
-  const state = { connects: 0, imports: [] as { provider: string; sessionId: string; cwd: string }[] };
+  const state = { connects: 0, imports: [] as { provider: string; sessionId: string; cwd: string; newWorkspace?: boolean }[] };
   const connect = async (): Promise<PaseoConnection> => {
     state.connects++;
     return {
@@ -44,7 +44,7 @@ function counting() {
       serverVersion: () => "0.18.1",
       connectionState: () => ({ status: "connected" }),
       subscribeConnectionStatus: () => () => undefined,
-      importAgent: async (r: { provider: string; sessionId: string; cwd: string }) => (state.imports.push(r), { id: "new" }),
+      importAgent: async (r: { provider: string; sessionId: string; cwd: string; newWorkspace?: boolean }) => (state.imports.push(r), { id: "new" }),
       close: async () => undefined,
     } as unknown as PaseoConnection;
   };
@@ -189,7 +189,7 @@ describe("Latest session after exit", () => {
     await withHandoverRows({ fake: FAKE_ROW([{ id: "old", modified: 1 }, { id: "new", modified: 2 }]) }, async () => {
       const r = await latest(["--provider", "fake", "--yes"], env(), "/tmp/here", null);
       expect(r.code).toBe(0);
-      expect(r.imports).toEqual([{ provider: "fake", sessionId: "new", cwd: "/tmp/here" }]);
+      expect(r.imports).toEqual([{ provider: "fake", sessionId: "new", cwd: "/tmp/here", newWorkspace: true }]);
       expect(r.out).toContain("Imported session new from fake");
     });
   });
@@ -239,7 +239,7 @@ describe("Latest session after exit", () => {
     const dashed = `--${repo.replace(/^\//, "").replace(/\//g, "-")}--`;
     jsonl(join(home, ".augment", "sessions-v2", dashed, "abc-123.jsonl"), [{ type: "session" }, { type: "message", message: { role: "user", content: [{ type: "text", text: "go" }] } }]);
     const r = await latest(["--provider", "auggie", "--cwd", join(repo, "sub"), "--yes"], { HOME: home, PASEO_HOST: "127.0.0.1:16790" });
-    expect(r.imports).toEqual([{ provider: "auggie", sessionId: "abc-123", cwd: repo }]);
+    expect(r.imports).toEqual([{ provider: "auggie", sessionId: "abc-123", cwd: repo, newWorkspace: true }]);
   });
 
   test("a custom provider is listed through its harness's rows: claude-acp lists Claude Code's transcripts", async () => {

@@ -109,6 +109,7 @@ A home's daemon is reached through the private socket it publishes in `<home>/pa
 Each Paseo agent is one ACP session whose ID is the agent ID.
 
 - `session/list` lists the daemon's agents that are not archived, in pages (`nextCursor`), filtered by `cwd` or by the request's `_meta.paseo.provider` when it gives one.
+- Archived agents are listed only when the request's `_meta.paseo.includeArchived` is `true`, each with `_meta.paseo.archived` (see [Archived sessions](#archived-sessions)).
 - `session/load` replays the whole history before it answers; `session/resume` subscribes without replaying.
 - `session/new` creates nothing in Paseo: the agent appears with the first prompt, so an abandoned session leaves nothing behind. Until then the session lives on that connection only.
 - **The `Provider` config option** (a select, ID `provider`) lists the daemon's available providers by Paseo's labels, with `_meta.paseo.provider` or `--provider` selected, else `No provider chosen` (and the first prompt then fails with `no_provider`). It can be changed until the first prompt; a change rebuilds the model, mode and thought level options from that provider's discovery, with its defaults, and sends them as `config_option_update`. Once the session exists (and on a load or resume) it holds only the session's own provider, and changing it fails with `config_rejected`.
@@ -120,7 +121,15 @@ Each Paseo agent is one ACP session whose ID is the agent ID.
 
 When the link to the daemon drops, the bridge sends `_paseo/connection` (`reconnecting`, then `connected`) and keeps open prompts open, unless the daemon has stopped: for a local daemon (a home, not `--host`) the bridge reads the home's `paseo.pid` while it reconnects, and once that file is gone or names another process it fails open prompts with `turn_failed` ("Paseo stopped while this turn was running"). A remote daemon cannot be told apart from a cut, so its prompts stay open; a turn found cut off after the reconnect (the agent closed) fails with `turn_failed` then. After the reconnect it fetches what it missed and sends each missed update once, ends turns that ended meanwhile, withdraws permission requests answered elsewhere and issues those still open; when the daemon's history was replaced or cannot be read after the bridge's position (a restarted daemon starts a new epoch), it sends `_paseo/timeline_reset` instead, and a client should load the session again. An agent whose provider cannot resume sessions keeps its history after a restart, but a prompt to it fails with `session_unreadable`. A prompt is never sent twice: if the link dropped before the daemon confirmed it, the bridge waits for its turn when the daemon has it, and otherwise fails it with `delivery_unconfirmed`. If the daemon refuses the bridge's credentials the connection is given up (`_paseo/connection` `disconnected`, open prompts fail with `daemon_auth_failed`) and the next request connects afresh.
 
-Errors the bridge originates use JSON-RPC code -32603 with a message that holds every detail and data of the form `{ "paseo": { "error": <kind>, "target": <daemon> } }`; the kinds are `daemon_unreachable`, `daemon_auth_failed`, `turn_running`, `turn_failed`, `delivery_unconfirmed`, `no_provider`, `session_not_found`, `session_unreadable`, `workspace_required`, `workspace_unavailable`, `config_rejected`, `session_open`, `already_imported` and `import_failed`.
+Errors the bridge originates use JSON-RPC code -32603 with a message that holds every detail and data of the form `{ "paseo": { "error": <kind>, "target": <daemon> } }`; the kinds are `daemon_unreachable`, `daemon_auth_failed`, `turn_running`, `turn_failed`, `delivery_unconfirmed`, `no_provider`, `session_not_found`, `session_unreadable`, `workspace_required`, `workspace_unavailable`, `config_rejected`, `session_open`, `already_imported` and `import_failed`, `restore_failed`.
+
+### Archived sessions
+
+Paseo archives agents and workspaces; archiving a workspace archives the agents in it, and restoring it brings all of those back.
+
+- **Loading** or resuming an archived session shows its history and leaves it archived. `_meta.paseo.archived` is `{ agent, workspace }`, each its archive time or null; on a load or resume it also has `others` (how many other sessions restoring the workspace would bring back) and `restorable` (whether Paseo can restore the workspace) when the workspace is archived, and `providerSession` (the provider's own session ID) on a local target.
+- **A prompt** to an archived session restores it first: with its workspace when no other session would come back with it, else alone in a new workspace of the same folder. If that fails, the prompt fails with `restore_failed` and nothing is sent.
+- **`_paseo/restore`** `{ sessionId, placement? }` restores it without a prompt: `placement` is `workspace` (its workspace, with every session archived with it) or `new` (this session alone, in a new workspace), and without one the rule above applies. A session whose workspace is not archived always returns to that workspace. It keeps its session ID and history. The answer is `{ _meta: { paseo }, othersRestored }`. The extension is listed as `restore`.
 
 ### Workspaces
 
@@ -175,9 +184,9 @@ The skill runs one command, `paseo-acp-bridge import --current --provider <provi
 To move this Claude Code session to Paseo:
   1. Exit Claude Code.
   2. In a terminal, run:
-     paseo-acp-bridge import 0b6c...e1 --provider claude --cwd /home/me/project
-     (or, from /home/me/project: paseo-acp-bridge import --latest --provider claude)
-Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.
+     paseo-acp-bridge import 0b6c...e1 --provider claude --cwd /home/me/project --new-workspace
+     (or, from /home/me/project: paseo-acp-bridge import --latest --provider claude --new-workspace)
+Add --workspace <name> to join another of this folder's workspaces instead.
 It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).
 Do not run the import before exiting: importing an open session forks it.
 ```
@@ -195,7 +204,7 @@ paseo-acp-bridge import <session id> --provider <p> [--cwd <dir>]
 
 `--latest` picks the newest session of the directory (`--cwd`, else the current directory) in the provider's own store that is not open, names it in the question (its ID, when it was last active and the start of its first prompt) and imports it after you confirm; with `--yes` it does not ask. It reads only the provider's own files. Where it finds no session it says so and asks for an ID. Either form then offers the same question as `import <session id>`.
 
-**Which workspace.** By default Paseo puts the imported agent in the directory's existing workspace. `--new-workspace` creates a new workspace in the import directory (after `--cwd`, or the git root for Auggie) and imports into it; `--workspace <name>` joins an existing workspace of that same directory (Paseo refuses one of another folder, and the bridge says so first), matched by name, then title, then host path as the bridge's own `--workspace` option does (a name that matches none or several is refused before anything is imported). The two cannot be combined, and both work with `--latest`. `--current` carries whichever you give into the commands it prints, and with neither it adds a line saying so. The extension method `_paseo/import` takes the same choice as `newWorkspace: true` or `workspaceId: "<id>"`.
+**Which workspace.** The imported session gets a new workspace in the import directory (after `--cwd`, or the git root for Auggie), so nothing already in Paseo is touched; `--new-workspace` says so explicitly. `--workspace <name>` joins an existing workspace of that same directory (Paseo refuses one of another folder, and the bridge says so first), matched by name, then title, then host path as the bridge's own `--workspace` option does (a name that matches none or several is refused before anything is imported). The two cannot be combined, and both work with `--latest`. `--current` carries whichever you give into the commands it prints, and with neither they carry `--new-workspace` and a line says how to join another workspace. The extension method `_paseo/import` takes the same choice as `newWorkspace: true` (also the default) or `workspaceId: "<id>"`. A session that is archived in Paseo comes back alone, under its own ID, in that workspace; the others archived with it stay archived.
 
 After the import the session is a Paseo agent with the imported history (with its own new agent ID): it shows in Paseo Desktop, in the phone app and, through the bridge, in any ACP client's session list.
 

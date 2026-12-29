@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- An import with no workspace flag now gives the session a new workspace, as `--new-workspace` does, instead of the folder's existing one. By the folder alone Paseo 0.23 could restore an archived workspace with every session in it. `--workspace <name>` still joins an existing workspace. The same goes for `_paseo/import`, and the commands `import --current` prints now carry `--new-workspace`.
+
+### Archived sessions
+
+- A prompt to an archived session no longer leaves it running in an archived workspace, where Paseo does not show it. The session is restored first: with its workspace when nothing else would come back with it, else alone in a new workspace.
+- New: `_paseo/restore` restores an archived session, alone in a new workspace or with its workspace. `_meta.paseo.archived` says whether a session is archived, and `session/list` includes archived sessions when asked with `_meta.paseo.includeArchived`.
+- Importing a session that is archived in Paseo brings back that session under its own ID, where it used to be refused or restored with others.
+- An import that Paseo refuses leaves no empty workspace behind.
+
+### Paseo 0.23
+
 - Built and tested against Paseo 0.23.0 (`@getpaseo/client` and `@getpaseo/protocol` 0.23.0, pinned exactly; was 0.20.3).
 - Paseo 0.22 replaced the home's `local-credential` file with a private socket, and wants its password on every other connection, from this machine too. The bridge now connects to a home through that socket, as the Paseo CLI does, so a daemon with a password still needs no `PASEO_PASSWORD`. Where the socket cannot be opened (from a container, for example) it uses the home's address as before, and a daemon with a password then needs `PASEO_PASSWORD`, as it does with `--host`. Older daemons work as they did.
 - When Paseo refuses the bridge's credentials, the message names only `PASEO_PASSWORD`.

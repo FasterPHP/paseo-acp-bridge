@@ -19,6 +19,7 @@ describe("Error data", () => {
       "session_open",
       "already_imported",
       "import_failed",
+      "restore_failed",
     ]);
     for (const code of BRIDGE_ERROR_CODES) {
       const without = bridgeError(code, `a message for ${code}`);

@@ -28,8 +28,9 @@ describe.skipIf(!gate.enabled)(`import with a workspace choice against a scratch
     const direct = AcpTestClient.spawn({ command: [process.execPath, FAKE_PROVIDER_MAIN, "--log", join(base, "direct.log"), ...args] });
     try {
       await direct.initialize();
-      for (let i = 0; i < 5; i++) {
-        const id = (await direct.agent.request("session/new", { cwd: project, mcpServers: [] })).sessionId;
+      mkdirSync(join(other, "archived"), { recursive: true });
+      for (let i = 0; i < 8; i++) {
+        const id = (await direct.agent.request("session/new", { cwd: i < 5 ? project : join(other, "archived"), mcpServers: [] })).sessionId;
         await direct.agent.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text: `turn ${i}` }] });
         sessions.push(id);
       }
@@ -71,12 +72,16 @@ describe.skipIf(!gate.enabled)(`import with a workspace choice against a scratch
     expect(here.map((workspace) => workspace.id)).toContain(workspaceId!);
   }, 90_000);
 
-  test("without a flag the agent goes to a workspace that already exists, and none is made", async () => {
+  test("without a flag the agent gets a new workspace too; importing it again is refused and leaves none behind", async () => {
     const before = (await workspacesAt(project)).map((workspace) => workspace.id);
     const run = runImport([sessions[1]!, "--cwd", project]);
     expect(run.code).toBe(0);
-    expect(before).toContain((await workspaceOfAgent(agentOf(run.out)))!);
-    expect(await workspacesAt(project)).toHaveLength(before.length);
+    expect(before).not.toContain((await workspaceOfAgent(agentOf(run.out)))!);
+    expect(await workspacesAt(project)).toHaveLength(before.length + 1);
+    const again = runImport([sessions[1]!, "--cwd", project]);
+    expect(again.code).toBe(1);
+    expect(again.err).toContain("already");
+    expect(await workspacesAt(project)).toHaveLength(before.length + 1);
   }, 90_000);
 
   test("--workspace <name> joins a workspace of the folder by its title; one of another folder is refused", async () => {
@@ -92,12 +97,39 @@ describe.skipIf(!gate.enabled)(`import with a workspace choice against a scratch
     expect(await workspacesAt(other)).toHaveLength(1);
   }, 90_000);
 
+  test("importing a session archived in Paseo brings back that one alone, under its ID, in a new workspace; another session's import leaves the archive as it is", async () => {
+    const folder = join(other, "archived");
+    const store = [sessions[5]!, sessions[6]!, sessions[7]!];
+    const w = await connection.api.workspaces.create({ source: { kind: "directory", path: folder } });
+    // Joined through the client: the CLI matches a workspace by name, and this one has the folder's.
+    const [a, b] = await Promise.all(store.slice(0, 2).map(async (sessionId) => (await connection.importAgent({ provider: "fake", sessionId, cwd: folder, workspaceId: w.id })).id));
+    await connection.api.workspaces.archive(w.id, { force: true });
+    const archivedAt = async (id: string) => (await connection.api.agents.ref(id).refresh())!.agent.archivedAt ?? null;
+    const unrelated = runImport([store[2]!, "--cwd", folder]);
+    expect(unrelated.err).toBe("");
+    expect(await workspaceOfAgent(agentOf(unrelated.out))).not.toBe(w.id);
+    expect(await archivedAt(a!)).not.toBeNull();
+    expect(await connection.archivedWorkspace(w.id)).not.toBeNull();
+    const back = runImport([store[0]!, "--cwd", folder]);
+    expect(back.err).toBe("");
+    expect(agentOf(back.out)).toBe(a!);
+    expect(await archivedAt(a!)).toBeNull();
+    expect(await workspaceOfAgent(a!)).not.toBe(w.id);
+    expect(await archivedAt(b!)).not.toBeNull();
+    expect(await connection.agentsArchivedWith((await connection.archivedWorkspace(w.id))!)).toEqual([b!]);
+    // An archived workspace is not one to join.
+    const joined = runImport([store[1]!, "--cwd", folder, "--workspace", w.id]);
+    expect(joined.code).toBe(1);
+    expect(await archivedAt(b!)).not.toBeNull();
+  }, 90_000);
+
   test("an unknown or ambiguous --workspace is refused before anything is imported", async () => {
     const unknown = runImport([sessions[4]!, "--cwd", project, "--workspace", "nonesuch"]);
     expect(unknown.code).toBe(1);
     expect(unknown.out).toBe("");
     expect(unknown.err).toContain("has no workspace named or titled nonesuch, or at that path");
-    // Two workspaces are named `project` (the folder's own and the new one from the first test).
+    // Two workspaces of one name: the folder's own and another made there.
+    await connection.api.workspaces.create({ source: { kind: "directory", path: project } });
     const ambiguous = runImport([sessions[4]!, "--cwd", project, "--workspace", "project"]);
     expect(ambiguous.code).toBe(1);
     expect(ambiguous.out).toBe("");

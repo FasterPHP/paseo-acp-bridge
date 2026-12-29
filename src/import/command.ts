@@ -32,7 +32,7 @@ Name the session in exactly one way:
 
   --provider <p>  the Paseo provider the session belongs to (required)
   --cwd <dir>     the session's working directory (default: the current directory)
-  --new-workspace give the session a new workspace in that directory (default: Paseo's existing workspace for it)
+  --new-workspace give the session a new workspace in that directory (the default)
   --workspace <w> join an existing workspace of that directory, by name, title or host path
   --yes           do not ask for confirmation (not with --current)
   --json          print { "sessionId": ..., "check": ... } instead of a sentence

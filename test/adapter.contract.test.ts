@@ -53,9 +53,12 @@ describe("adapter contract", () => {
     for (const name of ["list", "ref", "create", "subscribe"] as const) expect(typeof connection.api.agents[name]).toBe("function");
     expect(typeof connection.api.agents.ref("x").timeline.refetch).toBe("function");
     expect(typeof connection.api.agents.ref("x").timeline.subscribe).toBe("function");
-    for (const name of ["serverId", "serverVersion", "connectionState", "subscribeConnectionStatus", "cancelAgent", "setAgentMode", "setAgentModel", "setAgentThinkingOption", "importAgent", "close"] as const) {
+    for (const name of ["serverId", "serverVersion", "connectionState", "subscribeConnectionStatus", "cancelAgent", "setAgentMode", "setAgentModel", "setAgentThinkingOption", "importAgent", "archivedWorkspace", "agentsArchivedWith", "canRestoreWorkspace", "restoreWorkspace", "close"] as const) {
       expect(typeof connection[name]).toBe("function");
     }
+    expect(typeof connection.api.workspaces.listArchived).toBe("function");
+    for (const name of ["inspectRecovery", "restore"] as const) expect(typeof connection.api.workspaces.ref("x")[name]).toBe("function");
+    for (const name of ["archive", "unarchive"] as const) expect(typeof connection.api.agents.ref("x")[name]).toBe("function");
     expect(connection.serverId()).toBeNull();
   });
 

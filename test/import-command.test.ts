@@ -12,8 +12,8 @@ import { tempDir } from "./bridge-process.ts";
 const root = resolve(import.meta.dir, "..");
 const HOST = "127.0.0.1:16790";
 
-function fakeConnection(importer: (input: { provider: string; sessionId: string; cwd: string }) => Promise<{ id: string }>) {
-  const imports: { provider: string; sessionId: string; cwd: string }[] = [];
+function fakeConnection(importer: (input: { provider: string; sessionId: string; cwd: string; newWorkspace?: boolean }) => Promise<{ id: string }>) {
+  const imports: { provider: string; sessionId: string; cwd: string; newWorkspace?: boolean }[] = [];
   const calls: string[] = [];
   const api = new Proxy({}, { get: (_target, name) => { calls.push(String(name)); throw new Error(`providers or other API used: ${String(name)}`); } });
   const connection = {
@@ -22,7 +22,7 @@ function fakeConnection(importer: (input: { provider: string; sessionId: string;
     serverVersion: () => "0.18.1",
     connectionState: () => ({ status: "connected" }),
     subscribeConnectionStatus: () => () => undefined,
-    importAgent: async (input: { provider: string; sessionId: string; cwd: string }) => {
+    importAgent: async (input: { provider: string; sessionId: string; cwd: string; newWorkspace?: boolean }) => {
       imports.push(input);
       return importer(input);
     },
@@ -81,7 +81,7 @@ describe("Confirmation before an import", () => {
     const { code, fake } = await run(["s1", "--provider", "fake"], t.io);
     expect(code).toBe(0);
     expect(t.out.join("")).toBe("Imported session s1 from fake as Paseo agent new-id\n");
-    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/here" }]);
+    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/here", newWorkspace: true }]);
     expect(t.questions).toHaveLength(1);
     expect(t.questions[0]).toContain("Import session s1 into Paseo from fake? Paseo will reopen it; nothing else should be using it. [y/N]");
     // The provider has no row, so the question carries the reason.
@@ -119,7 +119,7 @@ describe("Confirmation before an import", () => {
     expect(code).toBe(0);
     expect(t.questions).toEqual([]);
     expect(JSON.parse(t.out.join(""))).toEqual({ sessionId: "new-id", check: { state: "unknown", reason: expect.stringContaining("cannot tell") } });
-    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/w" }]);
+    expect(fake.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/tmp/w", newWorkspace: true }]);
   });
 });
 
@@ -266,11 +266,11 @@ describe("Workspace choice", () => {
     return { code, err: t.err.join(""), out: t.out.join(""), ...fake };
   };
 
-  test("--new-workspace creates a workspace in the import folder and imports into it", async () => {
+  test("--new-workspace has Paseo make the workspace with the import, so a refused import leaves none", async () => {
     const r = await go(["--new-workspace", "--cwd", "/w/app"]);
     expect(r.code).toBe(0);
-    expect(r.created).toEqual([{ source: { kind: "directory", path: "/w/app" } }]);
-    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app", workspaceId: "wks_new" }]);
+    expect(r.created).toEqual([]);
+    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app", newWorkspace: true }]);
   });
 
   test("--workspace joins by name, by title and by host path, when the workspace is at the import's directory", async () => {
@@ -300,9 +300,9 @@ describe("Workspace choice", () => {
     expect(unknown.created.concat(ambiguous.created)).toEqual([]);
   });
 
-  test("no flag leaves the import as it was: no workspaceId, no workspace made", async () => {
+  test("no flag means a new workspace, never a placement left to Paseo", async () => {
     const r = await go(["--cwd", "/w/app"]);
-    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app" }]);
+    expect(r.imports).toEqual([{ provider: "fake", sessionId: "s1", cwd: "/w/app", newWorkspace: true }]);
     expect(r.created).toEqual([]);
   });
 
@@ -321,6 +321,6 @@ describe("Workspace choice", () => {
     const fake = withWorkspaces(known);
     await importSession(fake.connection, { provider: "fake", sessionId: "s1", cwd: "/w/app", workspace: { kind: "join", id: "wks_b" } }, { target: "t" });
     await importSession(fake.connection, { provider: "fake", sessionId: "s2", cwd: "/w/app", workspace: { kind: "new" } }, { target: "t" });
-    expect(fake.imports.map((i) => i.workspaceId)).toEqual(["wks_b", "wks_new"]);
+    expect(fake.imports.map((i) => [i.workspaceId, i.newWorkspace])).toEqual([["wks_b", undefined], [undefined, true]]);
   });
 });
