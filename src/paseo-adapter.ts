@@ -44,6 +44,12 @@ export interface PaseoConnectOptions {
   readonly reconnect?: { readonly enabled?: boolean; readonly baseDelayMs?: number; readonly maxDelayMs?: number };
 }
 
+/** An archived workspace, and when it was archived. */
+export interface PaseoArchivedWorkspaceInfo {
+  readonly id: string;
+  readonly archivedAt: string;
+}
+
 /** One connection to a Paseo daemon: the public API and the internal calls beside it. */
 export interface PaseoConnection {
   /** The public API (`createPaseoApi`), for agents, workspaces, providers and timelines. */
@@ -60,6 +66,14 @@ export interface PaseoConnection {
   setAgentModel(agentId: string, modelId: string | null): Promise<void>;
   setAgentThinkingOption(agentId: string, thinkingOptionId: string | null): Promise<PaseoProviderNotice>;
   importAgent(input: PaseoImportInput): Promise<PaseoAgentSnapshot>;
+  /** The workspace's archive state; null when it is not archived (or not known). */
+  archivedWorkspace(workspaceId: string): Promise<PaseoArchivedWorkspaceInfo | null>;
+  /** The agents restoring an archived workspace brings back: those archived with it, not one archived earlier. */
+  agentsArchivedWith(workspace: PaseoArchivedWorkspaceInfo): Promise<string[]>;
+  /** Whether Paseo can restore an archived workspace (false once its folder is gone, for example). */
+  canRestoreWorkspace(workspaceId: string): Promise<boolean>;
+  /** Restores an archived workspace with every agent archived with it. */
+  restoreWorkspace(workspaceId: string): Promise<void>;
   /** Closes the connection and stops reconnecting. Agents are left as they are. */
   close(): Promise<void>;
 }
@@ -91,6 +105,27 @@ export function wrapDaemonClient(client: DaemonClient): PaseoConnection {
     setAgentModel: (agentId, modelId) => client.setAgentModel(agentId, modelId),
     setAgentThinkingOption: (agentId, thinkingOptionId) => client.setAgentThinkingOption(agentId, thinkingOptionId),
     importAgent: (input) => client.importAgent(input),
+    archivedWorkspace: async (workspaceId) => {
+      const { workspaces } = await api.workspaces.listArchived({ workspaceId, limit: 1, includeBackground: true });
+      const found = workspaces.find((workspace) => workspace.workspaceId === workspaceId);
+      return found ? { id: workspaceId, archivedAt: found.archivedAt } : null;
+    },
+    agentsArchivedWith: async (workspace) => {
+      // `listArchived` names only the workspace's latest agent, so the agents are read here and picked by
+      // Paseo's own rule: the workspace's exact archive time, else (archives of old versions) the minute before.
+      const archived: { id: string; at: string }[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.agents.list({ filter: { workspaceId: workspace.id, includeArchived: true, archivedOnly: true }, page: { limit: 200, ...(cursor !== undefined ? { cursor } : {}) } });
+        for (const { agent } of page.entries) if (agent.archivedAt && agent.workspaceId === workspace.id) archived.push({ id: agent.id, at: agent.archivedAt });
+        cursor = page.pageInfo.hasMore ? (page.pageInfo.nextCursor ?? undefined) : undefined;
+      } while (cursor !== undefined);
+      const exact = archived.filter((agent) => agent.at === workspace.archivedAt);
+      const age = (at: string) => Date.parse(workspace.archivedAt) - Date.parse(at);
+      return (exact.length > 0 ? exact : archived.filter(({ at }) => age(at) >= 0 && age(at) <= 60_000)).map((agent) => agent.id);
+    },
+    canRestoreWorkspace: async (workspaceId) => (await api.workspaces.ref(workspaceId).inspectRecovery()).kind === "recoverable",
+    restoreWorkspace: (workspaceId) => api.workspaces.ref(workspaceId).restore(),
     close: async () => {
       await api.dispose().catch(() => undefined);
       await client.close();

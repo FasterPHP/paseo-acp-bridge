@@ -55,8 +55,9 @@ import {
   type ProviderChoice,
   type ProviderOptionState,
 } from "./config-options.ts";
+import { archivedDetails, archivedTimes, restoreAgent, type ArchivedTimes, type RestorePlacement } from "./archive.ts";
 import { bridgeError } from "./errors.ts";
-import type { PaseoConnection } from "./paseo-adapter.ts";
+import type { PaseoArchivedWorkspaceInfo, PaseoConnection } from "./paseo-adapter.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
 import { listAllWorkspaces, matchWorkspace, planWorkspaces, workspaceEntry, workspaceLabel, workspaceOptionOf, workspaceRequiredMessage, type NewFolder, type WorkspaceChoice, type WorkspaceEntry } from "./workspaces.ts";
 
@@ -124,6 +125,8 @@ export interface SessionMetaInput {
   readonly status: string;
   readonly model?: string | null;
   readonly workspace?: { readonly id: string; readonly name?: string } | null;
+  /** Set when the agent or its workspace is archived. */
+  readonly archived?: ArchivedTimes;
 }
 
 /**
@@ -140,6 +143,7 @@ export function sessionMeta(input: SessionMetaInput, daemon: { serverId: string 
       status: input.status,
       host: daemon.host,
       ...(input.workspace ? { workspace: { id: input.workspace.id, ...(input.workspace.name ? { name: input.workspace.name } : {}) } } : {}),
+      ...(input.archived ? { archived: input.archived } : {}),
       ...(input.provider !== null ? { runtime: { provider: input.provider, ...(label ? { label } : {}), ...(model ? { model } : {}) } } : {}),
     },
   };
@@ -349,12 +353,12 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     return config.newFolder ? { newFolders: [config.newFolder], choices: [], selected: config.newFolder.value } : null;
   }
 
-  async function metaOf(connection: PaseoConnection, context: BridgeContext, agent: PaseoAgent): Promise<Record<string, unknown>> {
+  async function metaOf(connection: PaseoConnection, context: BridgeContext, agent: PaseoAgent, archived?: ArchivedTimes): Promise<Record<string, unknown>> {
     const catalog = await catalogOf(connection, agent.provider, agent.cwd);
     const known = await workspaceOf(connection, agent.workspaceId);
     const workspace = agent.workspaceId ? { id: agent.workspaceId, ...(known?.name ? { name: known.name } : {}) } : null;
     return sessionMeta(
-      { agentId: agent.id, provider: agent.provider, status: agent.status, model: agent.model ?? agent.runtimeInfo?.model ?? null, workspace },
+      { agentId: agent.id, provider: agent.provider, status: agent.status, model: agent.model ?? agent.runtimeInfo?.model ?? null, workspace, ...(archived ? { archived } : {}) },
       { serverId: connection.serverId(), host: host(context) },
       catalog.label,
     );
@@ -548,11 +552,61 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
     const { configOptions, modes } = openOptions(context, config);
     config.lastSent = JSON.stringify(configOptions);
     config.lastMode = modes?.currentModeId ?? null;
-    const meta = await metaOf(connection, context, agent);
+    const meta = await metaOf(connection, context, agent, await archivedDetails(connection, agent, context.daemon.info().remote));
     // The open permission requests reach the client after this answer.
     session.releasePending();
     laterCommands(context, sessionId);
     return { configOptions, ...(modes ? { modes } : {}), _meta: meta };
+  }
+
+  /** Restores in progress, by session: a second one waits and then finds nothing to do. */
+  const restoring = new Map<string, Promise<unknown>>();
+
+  /** Brings an archived agent back; null when it was not archived. An open session's Workspace option follows. */
+  async function restoreIfArchived(sessionId: string, context: BridgeContext, placement?: RestorePlacement): Promise<{ readonly othersRestored: number } | null> {
+    const before = restoring.get(sessionId) ?? Promise.resolve();
+    const run = before
+      .catch(() => undefined)
+      .then(async () => {
+        const connection = context.connection();
+        const agent = await snapshotOf(connection, context, sessionId);
+        // A running turn is the turn rule's business, wherever its workspace is.
+        if (placement === undefined && agent.status === "running") return null;
+        const restored = await restoreAgent(connection, agent, { ...(placement !== undefined ? { placement } : {}), target: host(context), log: context.log });
+        if (restored === null) return null;
+        const after = await snapshotOf(connection, context, sessionId);
+        context.log.log("session restored", { sessionId, workspaceId: after.workspaceId ?? null, ...restored });
+        const config = configs.get(sessionId);
+        if (config !== undefined && after.workspaceId) {
+          stateOf(connection).workspaceInfo.delete(after.workspaceId);
+          config.workspace = (await workspaceOf(connection, after.workspaceId)) ?? config.workspace;
+          await sendConfig(context, sessionId, config).catch((error: unknown) => context.log.log("config update not sent", { sessionId, error: message(error) }));
+        }
+        return restored;
+      });
+    restoring.set(sessionId, run);
+    try {
+      return await run;
+    } finally {
+      if (restoring.get(sessionId) === run) restoring.delete(sessionId);
+    }
+  }
+
+  /**
+   * The archive times of a page of agents, looking each workspace up at most once. Archived
+   * workspaces are not in Paseo's list, so only those missing from it are asked about.
+   */
+  async function archivedOf(connection: PaseoConnection, agents: readonly PaseoAgent[]): Promise<Map<string, ArchivedTimes>> {
+    const out = new Map<string, ArchivedTimes>();
+    if (agents.length === 0) return out;
+    const active = new Set((await allWorkspaces(connection)).map((workspace) => workspace.id));
+    const missing = [...new Set(agents.flatMap((agent) => (agent.workspaceId && !active.has(agent.workspaceId) ? [agent.workspaceId] : [])))];
+    const found = new Map<string, PaseoArchivedWorkspaceInfo | null>(await Promise.all(missing.map(async (id) => [id, (await attempt(() => connection.archivedWorkspace(id))) ?? null] as const)));
+    for (const agent of agents) {
+      const times = archivedTimes(agent, (agent.workspaceId && found.get(agent.workspaceId)) || null);
+      if (times !== undefined) out.set(agent.id, times);
+    }
+    return out;
   }
 
   /**
@@ -838,18 +892,19 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       const folderWorkspaces = inWorkspace !== undefined ? (await allWorkspaces(connection)).filter((workspace) => workspace.path === inWorkspace!.path).map((workspace) => workspace.id) : [];
       const wanted = params.cwd && !remote ? samePath(params.cwd) : undefined;
       const provider = metaProvider(params._meta);
+      const includeArchived = (params._meta as { paseo?: { includeArchived?: unknown } } | null | undefined)?.paseo?.includeArchived === true;
       let cursor = decodeCursor(params.cursor);
       const agents: PaseoAgent[] = [];
       let next: string | undefined;
       for (let page = 0; page < LIST_MAX_PAGES; page++) {
         const result = await connection.api.agents.list({
-          filter: { includeArchived: false },
+          filter: { includeArchived },
           sort: [{ key: "updated_at", direction: "desc" }],
           page: { limit: listLimit, ...(cursor ? { cursor } : {}) },
         });
         for (const entry of result.entries) {
           const agent = entry.agent as PaseoAgent;
-          if (agent.archivedAt) continue;
+          if (agent.archivedAt && !includeArchived) continue;
           if (provider !== undefined && agent.provider !== provider) continue;
           if (wanted !== undefined && samePath(agent.cwd) !== wanted) continue;
           if (inWorkspace !== undefined && !(agent.workspaceId !== undefined && agent.workspaceId !== null && folderWorkspaces.includes(agent.workspaceId)) && agent.cwd !== inWorkspace.path) continue;
@@ -859,9 +914,10 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
         if (next === undefined || agents.length >= listLimit) break;
         cursor = next;
       }
+      const archived = await archivedOf(connection, agents);
       const sessions: SessionInfo[] = [];
       for (const agent of agents) {
-        sessions.push({ sessionId: agent.id, cwd: agent.cwd, title: agent.title ?? null, updatedAt: agent.updatedAt, _meta: await metaOf(connection, context, agent) });
+        sessions.push({ sessionId: agent.id, cwd: agent.cwd, title: agent.title ?? null, updatedAt: agent.updatedAt, _meta: await metaOf(connection, context, agent, archived.get(agent.id)) });
       }
       return { sessions, ...(next ? { nextCursor: encodeCursor(next) } : {}) };
     },
@@ -950,8 +1006,19 @@ export function createSessionHandler(options: SessionHandlerOptions = {}): Sessi
       }
       const session = sessions.get(params.sessionId);
       if (session === undefined) throw RequestError.invalidParams({ sessionId: params.sessionId }, "The session is not open on this connection: load, resume or create it first");
-      context.connection();
+      // A prompt would unarchive the agent alone and leave it running in an archived workspace.
+      await restoreIfArchived(params.sessionId, context);
       return session.send(promptText(params.prompt));
+    },
+
+    async restoreSession(params, context) {
+      lastContext = context;
+      const entry = pending.get(params.sessionId);
+      if (entry !== undefined) return { _meta: pendingMeta(context, entry), othersRestored: 0 };
+      const connection = context.connection();
+      const restored = await restoreIfArchived(params.sessionId, context, params.placement);
+      const agent = await snapshotOf(connection, context, params.sessionId);
+      return { _meta: await metaOf(connection, context, agent, await archivedDetails(connection, agent, context.daemon.info().remote)), othersRestored: restored?.othersRestored ?? 0 };
     },
 
     async cancel(params) {

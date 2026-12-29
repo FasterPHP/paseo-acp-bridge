@@ -15,6 +15,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import { Daemon, type ConnectionNotice } from "./daemon.ts";
 import { importSession } from "./import/import.ts";
+import { RESTORE_PLACEMENTS, type RestorePlacement } from "./archive.ts";
 import { DebugLog } from "./log.ts";
 import { describeTarget } from "./target.ts";
 import type { BridgeContext, SessionHandler } from "./sessions.ts";
@@ -22,12 +23,13 @@ import { BRIDGE_VERSION } from "./version.ts";
 import type { WorkspaceScope } from "./workspaces.ts";
 
 /** The extensions this version supports, as listed in `_meta.paseo.extensions`. */
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import", "restore"] as const;
 
 export const AGENT_INFO = { name: "paseo-acp-bridge", title: "Paseo", version: BRIDGE_VERSION } as const;
 
 /** The extension methods the bridge serves. */
 export const IMPORT_METHOD = "_paseo/import";
+export const RESTORE_METHOD = "_paseo/restore";
 export const CONNECTION_NOTIFICATION = "_paseo/connection";
 export const PROVIDERS_LIST_METHOD = "_paseo/providers/list";
 export const WORKSPACES_LIST_METHOD = "_paseo/workspaces/list";
@@ -131,9 +133,9 @@ export function startBridge(options: BridgeOptions): Bridge {
       throw RequestError.invalidParams(undefined, "`_paseo/import`: workspaceId is a non-empty string and newWorkspace a boolean");
     }
     if (workspaceId !== undefined && newWorkspace === true) throw RequestError.invalidParams(undefined, "`_paseo/import` takes workspaceId or newWorkspace, not both");
-    const workspace = newWorkspace === true ? ({ kind: "new" } as const) : workspaceId !== undefined ? ({ kind: "join", id: workspaceId as string } as const) : undefined;
+    const workspace = workspaceId !== undefined ? ({ kind: "join", id: workspaceId as string } as const) : ({ kind: "new" } as const);
     // Confirming the import is the caller's duty: the method never asks.
-    return needsDaemon(IMPORT_METHOD, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd, ...(workspace !== undefined ? { workspace } : {}) }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
+    return needsDaemon(IMPORT_METHOD, async () => ({ ...(await importSession(context.connection(), { provider, sessionId, cwd, workspace }, { target: describeTarget(daemon.target), context: { env: process.env, ...(daemon.target.kind === "home" ? { paseoHome: daemon.target.home } : {}) } })) }));
   };
 
   // Any other method gets "method not found" from the SDK; any other notification reaches the fallback.
@@ -166,6 +168,13 @@ export function startBridge(options: BridgeOptions): Bridge {
       return needsDaemon(WORKSPACES_LIST_METHOD, () => handler.listWorkspaces!(context));
     })
     .onRequest(IMPORT_METHOD, rawParams, ({ params }) => importSessionMethod(params))
+    .onRequest(RESTORE_METHOD, rawParams, ({ params }) => {
+      if (!handler.restoreSession) throw RequestError.methodNotFound(RESTORE_METHOD);
+      const { sessionId, placement } = params;
+      if (typeof sessionId !== "string" || sessionId === "") throw RequestError.invalidParams(undefined, "`_paseo/restore` needs sessionId, a string");
+      if (placement !== undefined && !RESTORE_PLACEMENTS.includes(placement as RestorePlacement)) throw RequestError.invalidParams(undefined, "`_paseo/restore`: placement is `workspace` or `new`");
+      return needsDaemon(RESTORE_METHOD, () => handler.restoreSession!({ sessionId, ...(placement !== undefined ? { placement: placement as RestorePlacement } : {}) }, context));
+    })
     .onNotification("*", ({ method }) => {
       log.log("extension notification ignored", { method });
     });

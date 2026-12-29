@@ -56,7 +56,7 @@ import <session id> | --current | --latest --provider <p> [--cwd <dir>] [--new-w
   brings a session of a provider's own store into Paseo (with the target options above). --latest picks the newest
   session of the directory that is not open; --current, run inside a harness, imports nothing and prints the command
   to run after exiting it. --new-workspace gives the session a new workspace in its directory; --workspace <name>
-  joins an existing one (by name, title or host path); with neither, Paseo uses the directory's existing workspace.
+  joins an existing one (by name, title or host path); with neither, it gets a new workspace.
 
 install-skill [--yes] [--uninstall] [--json]
   installs (or removes) the move-to-paseo skill for Claude Code, Codex, OpenCode and Auggie; it lists what it will do and asks first.

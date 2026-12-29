@@ -67,17 +67,17 @@ describe("Current session handover", () => {
 
   test("Without a workspace flag the steps end with the hint; the flags are carried into both commands", async () => {
     const plain = await current(["--provider", "claude"], claudeEnv());
-    expect(plain.out).toContain("\nAdd --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.\n");
-    expect(plain.out.indexOf("Add --new-workspace")).toBeGreaterThan(plain.out.indexOf("import --latest"));
-    expect(plain.out.indexOf("Add --new-workspace")).toBeLessThan(plain.out.indexOf("It then shows"));
+    expect(plain.out).toContain("\nAdd --workspace <name> to join another of this folder's workspaces instead.\n");
+    expect(plain.out.indexOf("Add --workspace")).toBeGreaterThan(plain.out.indexOf("import --latest"));
+    expect(plain.out.indexOf("Add --workspace")).toBeLessThan(plain.out.indexOf("It then shows"));
     const fresh = await current(["--provider", "claude", "--new-workspace"], claudeEnv());
     expect(fresh.out).toContain("paseo-acp-bridge import abc --provider claude --cwd /tmp/w --new-workspace\n");
     expect(fresh.out).toContain("(or, from /tmp/w: paseo-acp-bridge import --latest --provider claude --new-workspace)");
-    expect(fresh.out).not.toContain("Add --new-workspace");
+    expect(fresh.out).not.toContain("Add --workspace");
     const joined = await current(["--provider", "claude", "--workspace", "my app"], claudeEnv());
     expect(joined.out).toContain("--cwd /tmp/w --workspace 'my app'\n");
     expect(joined.out).toContain("import --latest --provider claude --workspace 'my app')");
-    expect(joined.out).not.toContain("Add --new-workspace");
+    expect(joined.out).not.toContain("Add --workspace");
     const json = JSON.parse((await current(["--provider", "claude", "--new-workspace", "--json"], claudeEnv())).out) as { command: string };
     expect(json.command).toBe("paseo-acp-bridge import abc --provider claude --cwd /tmp/w --new-workspace");
     expect(json.command).not.toContain("Add");
@@ -96,9 +96,9 @@ describe("Current session handover", () => {
         "To move this Claude Code session to Paseo:",
         "  1. Exit Claude Code.",
         "  2. In a terminal, run:",
-        "     paseo-acp-bridge import abc --provider claude --cwd /tmp/w",
-        "     (or, from /tmp/w: paseo-acp-bridge import --latest --provider claude)",
-        "Add --new-workspace to give it a workspace of its own, or --workspace <name> to join another of this folder's workspaces.",
+        "     paseo-acp-bridge import abc --provider claude --cwd /tmp/w --new-workspace",
+        "     (or, from /tmp/w: paseo-acp-bridge import --latest --provider claude --new-workspace)",
+        "Add --workspace <name> to join another of this folder's workspaces instead.",
         "It then shows in Paseo Desktop, on the phone, and in any ACP client through paseo-acp-bridge (acp-tui -r).",
         "Do not run the import before exiting: importing an open session forks it.",
         "",
@@ -109,7 +109,7 @@ describe("Current session handover", () => {
   test("JSON answer", async () => {
     const r = await current(["--provider", "claude", "--json"], claudeEnv());
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)).toEqual({ provider: "claude", sessionId: "abc", cwd: "/tmp/w", importable: true, command: "paseo-acp-bridge import abc --provider claude --cwd /tmp/w" });
+    expect(JSON.parse(r.out)).toEqual({ provider: "claude", sessionId: "abc", cwd: "/tmp/w", importable: true, command: "paseo-acp-bridge import abc --provider claude --cwd /tmp/w --new-workspace" });
   });
 
   test("a directory with a space is single-quoted", async () => {
@@ -293,8 +293,8 @@ describe("Provider from Paseo's configuration", () => {
   test("Several candidates: custom providers first in file order, the built-in last, each under its label", async () => {
     const home = paseoHomeWith({ "claude-local": { extends: "claude", label: "Claude (local)", command: ["/opt/claude-local"] }, "claude-plain": { extends: "claude" }, opencode: { enabled: true } });
     const r = await current(["--provider", "claude"], claudeEnv(home));
-    const cmd = (p: string) => `paseo-acp-bridge import abc --provider ${p} --cwd /tmp/w`;
-    const latest = (p: string) => `(or, from /tmp/w: paseo-acp-bridge import --latest --provider ${p})`;
+    const cmd = (p: string) => `paseo-acp-bridge import abc --provider ${p} --cwd /tmp/w --new-workspace`;
+    const latest = (p: string) => `(or, from /tmp/w: paseo-acp-bridge import --latest --provider ${p} --new-workspace)`;
     expect(r.out).toContain(
       [
         "  2. In a terminal, run one of these (Paseo here has several Claude Code providers):",
