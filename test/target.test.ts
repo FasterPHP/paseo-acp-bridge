@@ -254,6 +254,15 @@ describe("Credentials", () => {
     expect(resolveCredentials({ kind: "home", home: bad, isDefault: false, source: "environment" }, "127.0.0.1:16702", { HOME }).localCredential?.()).toBeUndefined();
   });
 
+  test("a local-credential left by an older daemon is not sent once the home publishes an owner endpoint", () => {
+    const upgraded = tempDir("cred-old");
+    writeFileSync(join(upgraded, "paseo.pid"), JSON.stringify({ pid: 1, listen: "127.0.0.1:16702", ownerEndpoint: "/run/owner.sock" }));
+    writeFileSync(join(upgraded, "local-credential"), `${TOKEN}\n`);
+    const env = { HOME, PASEO_HOME: upgraded };
+    expect(resolveCredentials({ kind: "home", home: upgraded, isDefault: false, source: "environment" }, "127.0.0.1:16702", env).localCredential?.()).toBeUndefined();
+    expect(resolveCredentials(selectTarget({ host: "127.0.0.1:16702" }, env), "127.0.0.1:16702", env).localCredential?.()).toBeUndefined();
+  });
+
   test("endpoints compare as the CLI compares them", () => {
     expect(normaliseEndpoint("127.0.0.1:16702")).toBe("localhost:16702");
     expect(normaliseEndpoint("tcp://localhost:16702")).toBe("localhost:16702");

@@ -232,7 +232,8 @@ export function resolveCredentials(target: Target, endpoint: string, env: Env = 
   return {
     localCredential: () => {
       const published = publishedEndpoint(home);
-      if (published === undefined) return undefined;
+      // A home with an owner endpoint writes no credential: one lying there is an older daemon's.
+      if (published === undefined || publishedOwnerEndpoint(home) !== undefined) return undefined;
       const a = normaliseEndpoint(published);
       const b = normaliseEndpoint(endpoint);
       return a !== undefined && a === b ? readLocalCredential(home) : undefined;
