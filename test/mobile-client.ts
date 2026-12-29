@@ -10,9 +10,10 @@
 //   bun test/mobile-client.ts --home <h> prompt <agentId> <text> [--steer]
 //   bun test/mobile-client.ts --home <h> answer <agentId> <requestId> <actionId>
 //   bun test/mobile-client.ts --home <h> cancel <agentId>
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection } from "../src/paseo-adapter.ts";
+import { ownerConnection } from "./scratch-daemon.ts";
 
 export interface MobileEvent {
   readonly at: number;
@@ -33,13 +34,6 @@ export interface SeenPermission {
   readonly actions: PermissionAction[];
 }
 
-function readCredential(home: string): string | undefined {
-  const path = join(home, "local-credential");
-  if (!existsSync(path)) return undefined;
-  const token = readFileSync(path, "utf8").trim();
-  return token === "" ? undefined : token;
-}
-
 export class MobileClient {
   readonly events: MobileEvent[] = [];
   private readonly unsubscribes: (() => void)[] = [];
@@ -48,13 +42,11 @@ export class MobileClient {
 
   private constructor(readonly connection: PaseoConnection) {}
 
-  /** Connects to `endpoint`, with the home's `local-credential` when a home is given. */
+  /** Connects to `endpoint`, or as its owner (whatever the password) when the daemon's home is given. */
   static async connect(options: { endpoint: string; home?: string; password?: string }): Promise<MobileClient> {
-    const home = options.home;
     const connection = await connect({
-      endpoint: options.endpoint,
+      ...(options.home ? ownerConnection(options.home) : { endpoint: options.endpoint }),
       ...(options.password ? { password: options.password } : {}),
-      ...(home ? { localCredential: () => readCredential(home) } : {}),
       clientId: `mobile-${crypto.randomUUID()}`,
       connectTimeoutMs: 5000,
     });

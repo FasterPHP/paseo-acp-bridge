@@ -8,9 +8,14 @@
 // its daemon publishes in `<home>/paseo.pid`; there is no fallback to `config.json` or to a default
 // port, so a home without that file has no endpoint (the daemon is not running).
 //
-// Credentials: `PASEO_PASSWORD` or a password in the host URI, else the home's `local-credential`
-// when the endpoint is the one that home publishes (as the CLI does). Passwords and credentials are
-// never part of a description, a log line or an error message.
+// A home's daemon is reached first through its owner endpoint, when it publishes one (Paseo 0.22 and
+// later: a private Unix socket only this user can open, which admits its owner without a password),
+// then at the `listen` address, as the CLI does (`connectionRoutes`). A host target is reached only
+// at the address given. The `listen` address stays the name of the target in messages.
+//
+// Credentials at an address: `PASEO_PASSWORD` or a password in the host URI, else the home's
+// `local-credential` (Paseo up to 0.21.6 writes it) when the endpoint is the one that home publishes.
+// Passwords and credentials are never part of a description, a log line or an error message.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -102,16 +107,37 @@ export function selectTarget(options: TargetOptions, env: Env = process.env): Ta
   return { kind: "home", home: defaultPaseoHome(env), isDefault: true, source: "default" };
 }
 
-/** The `listen` address a home's daemon publishes in `paseo.pid`, if any. */
-export function publishedEndpoint(home: string): string | undefined {
-  const path = join(home, "paseo.pid");
-  if (!existsSync(path)) return undefined;
+function readRecord(path: string): Record<string, unknown> | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { listen?: unknown };
-    return typeof parsed.listen === "string" && parsed.listen.trim() !== "" ? parsed.listen.trim() : undefined;
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+/** The `listen` address a home's daemon publishes in `paseo.pid`, if any. */
+export function publishedEndpoint(home: string): string | undefined {
+  return text(readRecord(join(home, "paseo.pid"))?.listen);
+}
+
+/**
+ * The owner endpoint a home's daemon publishes, if any: `ownerEndpoint` in `paseo.pid`, else the one
+ * its worker wrote beside it (`worker-owner-endpoint.json`: a daemon upgraded in place keeps an older
+ * supervisor, whose `paseo.pid` has none), when both name the same supervisor and server.
+ */
+export function publishedOwnerEndpoint(home: string): string | undefined {
+  const pid = readRecord(join(home, "paseo.pid"));
+  if (pid === undefined || text(pid.listen) === undefined) return undefined;
+  const own = text(pid.ownerEndpoint);
+  if (own !== undefined) return own;
+  const worker = readRecord(join(home, "worker-owner-endpoint.json"));
+  if (worker === undefined || text(pid.serverId) === undefined) return undefined;
+  return worker.supervisorPid === pid.pid && worker.serverId === pid.serverId ? text(worker.ownerEndpoint) : undefined;
 }
 
 /**
@@ -186,7 +212,7 @@ export function readLocalCredential(home: string): string | undefined {
 export interface Credentials {
   /** From the host URI, else `PASEO_PASSWORD`. */
   readonly password?: string;
-  /** The home's `local-credential`, read on each connection, when no password is given. */
+  /** Reads the home's `local-credential`, when no password is given. */
   readonly localCredential?: () => string | undefined;
 }
 
@@ -212,6 +238,21 @@ export function resolveCredentials(target: Target, endpoint: string, env: Env = 
       return a !== undefined && a === b ? readLocalCredential(home) : undefined;
     },
   };
+}
+
+/** One way to reach a target's daemon. */
+export interface Route extends Credentials {
+  readonly endpoint: string;
+  /** Whether this is a home's owner endpoint (it takes no credentials; the target is still named by its address). */
+  readonly owner: boolean;
+}
+
+/** The ways to reach a target's daemon, in the order to try them; none when a home publishes no address. */
+export function connectionRoutes(target: Target, env: Env = process.env): Route[] {
+  const endpoint = targetEndpoint(target);
+  if (endpoint === undefined) return [];
+  const owner = target.kind === "home" ? publishedOwnerEndpoint(target.home) : undefined;
+  return [...(owner === undefined ? [] : [{ endpoint: owner, owner: true }]), { endpoint, owner: false, ...resolveCredentials(target, endpoint, env) }];
 }
 
 /** The secrets a log line or message must never contain (the password, the local credential). */

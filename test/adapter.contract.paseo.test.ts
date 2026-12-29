@@ -2,12 +2,12 @@
 // SDK's reconnect through a cut. Outcomes of the calls the bridge does not use yet are printed, so
 // a client upgrade shows what changed.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection, type PaseoConnectionState } from "../src/paseo-adapter.ts";
 import { CutProxy } from "./cut-proxy.ts";
 import { MobileClient } from "./mobile-client.ts";
-import { daemonTestGate, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -24,11 +24,10 @@ describe.skipIf(!gate.enabled)(`adapter contract against a scratch daemon${gate.
   let connection: PaseoConnection;
   let mobile: MobileClient;
   let cwd: string;
-  const credential = () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim();
 
   beforeAll(async () => {
     daemon = await startScratchDaemon();
-    connection = await connect({ endpoint: daemon.listen, localCredential: credential });
+    connection = await connect(ownerConnection(daemon.home));
     mobile = await MobileClient.connect({ endpoint: daemon.listen, home: daemon.home });
     cwd = join(process.env.PASEO_BRIDGE_TEST_BASE!, "work");
     mkdirSync(cwd, { recursive: true });
@@ -42,7 +41,7 @@ describe.skipIf(!gate.enabled)(`adapter contract against a scratch daemon${gate.
 
   test("identity: serverId and version from server_info, connected", () => {
     expect(connection.serverId()).toBe(daemon.serverId ?? null);
-    expect(connection.serverVersion()).toBe("0.20.3");
+    expect(connection.serverVersion()).toBe("0.23.0");
     expect(connection.connectionState()).toEqual({ status: "connected" });
   });
 
@@ -69,7 +68,7 @@ describe.skipIf(!gate.enabled)(`adapter contract against a scratch daemon${gate.
 
   test("subscribeConnectionStatus follows a cut and the SDK reconnects", async () => {
     const proxy = await CutProxy.start({ target: daemon.listen });
-    const through = await connect({ endpoint: proxy.listen, localCredential: credential });
+    const through = await connect({ endpoint: proxy.listen });
     const states: { at: number; state: PaseoConnectionState }[] = [];
     const started = Date.now();
     const unsubscribe = through.subscribeConnectionStatus((state) => states.push({ at: Date.now() - started, state }));

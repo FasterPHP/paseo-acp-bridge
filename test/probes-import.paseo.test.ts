@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection } from "../src/paseo-adapter.ts";
 import { AcpTestClient } from "./acp-client.ts";
-import { daemonTestGate, FAKE_PROVIDER_MAIN, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, FAKE_PROVIDER_MAIN, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -79,7 +79,7 @@ for (const close of [false, true]) {
         await direct.close();
       }
       daemon = await startScratchDaemon({ fakeArgs: args });
-      connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      connection = await connect(ownerConnection(daemon.home));
     }, 90_000);
 
     afterAll(async () => {

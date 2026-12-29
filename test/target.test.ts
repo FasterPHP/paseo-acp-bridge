@@ -7,13 +7,15 @@ import { Daemon } from "../src/daemon.ts";
 import { DebugLog } from "../src/log.ts";
 import type { PaseoConnectOptions, PaseoConnection } from "../src/paseo-adapter.ts";
 import {
+  connectionRoutes,
   describeTarget,
   normaliseEndpoint,
   publishedEndpoint,
+  publishedOwnerEndpoint,
   resolveCredentials,
   selectTarget,
-  TargetError,
   type Target,
+  TargetError,
 } from "../src/target.ts";
 import { caught, envWith, spawnBridge, tempDir, BRIDGE_MAIN } from "./bridge-process.ts";
 
@@ -177,6 +179,42 @@ describe("Home endpoint from the published pid file", () => {
     expect(publishedEndpoint(home)).toBeUndefined();
     writeFileSync(join(home, "paseo.pid"), "not json");
     expect(publishedEndpoint(home)).toBeUndefined();
+  });
+});
+
+describe("Owner endpoint of a home", () => {
+  const listen = "127.0.0.1:16702";
+  const pid = { pid: 10, listen, serverId: "srv_a" };
+  const worker = { pid: 11, supervisorPid: 10, serverId: "srv_a", ownerEndpoint: "/run/worker.sock", startedAt: "2026-01-01T00:00:00Z" };
+  function homeWith(pidFile: object, workerFile?: object): string {
+    const home = tempDir("owner");
+    writeFileSync(join(home, "paseo.pid"), JSON.stringify(pidFile));
+    if (workerFile) writeFileSync(join(home, "worker-owner-endpoint.json"), JSON.stringify(workerFile));
+    return home;
+  }
+  const target = (home: string): Target => ({ kind: "home", home, isDefault: false, source: "environment" });
+
+  test("the one in paseo.pid comes first, without the password; the address follows with it", () => {
+    const home = homeWith({ ...pid, ownerEndpoint: "/run/owner.sock" }, worker);
+    expect(connectionRoutes(target(home), { HOME, PASEO_PASSWORD: "pw" })).toEqual([
+      { endpoint: "/run/owner.sock", owner: true },
+      { endpoint: listen, owner: false, password: "pw" },
+    ]);
+    expect(describeTarget(target(home))).toBe(listen);
+  });
+
+  test("else the worker's record, only when it names the same supervisor and server", () => {
+    expect(publishedOwnerEndpoint(homeWith(pid, worker))).toBe("/run/worker.sock");
+    expect(publishedOwnerEndpoint(homeWith(pid, { ...worker, supervisorPid: 9 }))).toBeUndefined();
+    expect(publishedOwnerEndpoint(homeWith(pid, { ...worker, serverId: "srv_b" }))).toBeUndefined();
+    expect(publishedOwnerEndpoint(homeWith(pid))).toBeUndefined();
+  });
+
+  test("a home that publishes no address has no route; a host has only its own", () => {
+    expect(connectionRoutes(target(tempDir("none")), { HOME })).toEqual([]);
+    const home = homeWith({ ...pid, ownerEndpoint: "/run/owner.sock" });
+    const env = { HOME, PASEO_HOME: home };
+    expect(connectionRoutes(selectTarget({ host: listen }, env), env).map(({ endpoint, owner }) => ({ endpoint, owner }))).toEqual([{ endpoint: listen, owner: false }]);
   });
 });
 

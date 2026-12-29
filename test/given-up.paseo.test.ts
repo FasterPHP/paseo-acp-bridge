@@ -1,7 +1,7 @@
 // A connection given up on after an authentication failure, against a scratch daemon with a
 // password (bridge-connection "Back after the credentials are fixed"). The daemon is restarted
 // on the same home and port with another password while the bridge holds the first, so the SDK's
-// reconnect is refused and it gives up; a restart with the first password again fixes it.
+// reconnect is refused and it gives up (with `--host`, since a home's owner endpoint asks no password); a restart with the first password again fixes it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -45,7 +45,7 @@ describe.skipIf(!gate.enabled)(`given-up connection against a scratch daemon wit
   }
 
   test("Back after the credentials are fixed: given up on the new password, the next prompt connects afresh, binds the session and recovers what was missed", async () => {
-    // Mobile uses the home's local credential, which the daemon accepts whatever its password.
+    // Mobile connects as the home's owner, which the daemon accepts whatever its password.
     const mobile = async () => {
       const client = await MobileClient.connect({ endpoint: daemon.listen, home: daemon.home });
       mobiles.push(client);
@@ -57,7 +57,7 @@ describe.skipIf(!gate.enabled)(`given-up connection against a scratch daemon wit
     await m.prompt(agentId, "hello");
     await turnEnds(m, agentId, 1);
 
-    const bridge = spawnBridge(["--provider", "fake", "--debug"], { ...daemon.env(), PASEO_PASSWORD: PASSWORD_ONE });
+    const bridge = spawnBridge(["--provider", "fake", "--debug", "--host", daemon.listen], { ...daemon.env(), PASEO_HOME: undefined, PASEO_PASSWORD: PASSWORD_ONE });
     clients.push(bridge);
     const initialize = await bridge.initialize();
     expect((initialize.agentCapabilities?._meta as { paseo: { daemon: { state: string } } }).paseo.daemon.state).toBe("connected");
@@ -77,7 +77,7 @@ describe.skipIf(!gate.enabled)(`given-up connection against a scratch daemon wit
 
     // The credentials are still wrong: the call says so, and says it is not "not running".
     const refused = await caught(bridge.agent.request("session/prompt", { sessionId: agentId, prompt: [{ type: "text", text: "too early" }] }));
-    expect(refused.data).toEqual({ paseo: { error: "daemon_auth_failed", target: daemon.listen } });
+    expect(refused.data).toEqual({ paseo: { error: "daemon_auth_failed", target: `tcp://${daemon.listen}` } });
     expect(refused.message).toContain("PASEO_PASSWORD");
 
     // Fixed: the daemon accepts the bridge's password again.
