@@ -4,7 +4,7 @@
       "type": "turn",
       "params": {
         "sessionId": "agent-1",
-        "turnId": "uuid-1",
+        "turnId": "uuid-2",
         "state": "started",
         "origin": "other"
       }
@@ -15,7 +15,7 @@
         "sessionId": "agent-1",
         "update": {
           "sessionUpdate": "user_message_chunk",
-          "messageId": "uuid-3",
+          "messageId": "uuid-1",
           "content": {
             "type": "text",
             "text": "fail"
@@ -41,7 +41,7 @@
       "type": "turn",
       "params": {
         "sessionId": "agent-1",
-        "turnId": "uuid-1",
+        "turnId": "uuid-2",
         "state": "failed",
         "origin": "other",
         "error": {
@@ -59,7 +59,7 @@
         "sessionId": "agent-1",
         "update": {
           "sessionUpdate": "user_message_chunk",
-          "messageId": "uuid-3",
+          "messageId": "uuid-1",
           "content": {
             "type": "text",
             "text": "fail"

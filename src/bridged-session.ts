@@ -49,7 +49,7 @@ export const TIMELINE_RESET_NOTIFICATION = "_paseo/timeline_reset";
  */
 export const ACTIVE_TURN_BEHAVIOR = "steer" as const;
 
-/** How long a `turn_started` may wait for the turn's user message before it is sent anyway. */
+/** How long a `turn_started` and the turn's user message may wait for each other before the first is sent anyway. */
 export const START_FLUSH_MS = 200;
 
 /** The bound on the snapshot reads the bridge makes on its own (usage, the turn rule). */
@@ -317,7 +317,7 @@ export class BridgedSession {
       if (item.type === "user_message" && item.clientMessageId === this.prompt.clientMessageId && turnId !== undefined) this.prompt.turnId = turnId;
     }
     await this.emit(this.mapper.stream(event));
-    if (event.event.type === "turn_started") this.later(START_FLUSH_MS, () => this.emit(this.mapper.flush()));
+    if (this.mapper.holding) this.later(START_FLUSH_MS, () => this.emit(this.mapper.flush()));
   }
 
   /** Sends what the mapper made of an event, in order, and acts on turns and permissions. */

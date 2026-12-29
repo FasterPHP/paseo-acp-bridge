@@ -238,7 +238,7 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     await turnEnds(h.mobile, agentId, 1);
     const idle = h.mobile.streamEvents(agentId).map((e) => e.message.event.type);
     console.log(`steer on an idle agent: ${idle.join(", ")}; text ${JSON.stringify(h.mobile.assistantText(agentId))}`);
-    expect(idle[0]).toBe("turn_started");
+    expect(idle.slice(0, 2)).toEqual(["timeline", "turn_started"]); // the user message, then its turn (0.23)
     const from = h.mobile.streamEvents(agentId).length;
     await h.mobile.prompt(agentId, "held");
     await h.mobile.waitFor(() => (h.mobile.assistantText(agentId).includes("Holding") ? true : undefined), 15_000, "the held turn");
@@ -251,9 +251,9 @@ describe.skipIf(!gate.enabled)(`two clients against a scratch daemon${gate.enabl
     console.log(`steer in a running held turn:\n  ${during.join("\n  ")}`);
     // Recorded with Paseo 0.17.5 and an ACP provider: a human sender's steer interrupts the running
     // turn (Paseo cancels it at the provider, then starts a new turn with the steered text), as
-    // interrupt does. This assertion flags a change in a later Paseo.
+    // interrupt does; still so in 0.23.0. This assertion flags a change in a later Paseo.
     const types = during.map((line) => line.split(":")[0]);
-    expect(types).toEqual(["turn_started", "timeline", "timeline", "turn_canceled", "turn_started", "timeline", "timeline", "turn_completed"]);
-    expect(during[5]).toContain("user_message:steer note");
+    expect(types).toEqual(["timeline", "turn_started", "timeline", "turn_canceled", "timeline", "turn_started", "timeline", "turn_completed"]);
+    expect(during[4]).toContain("user_message:steer note");
   }, 60_000);
 });

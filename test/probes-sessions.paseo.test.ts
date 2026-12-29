@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection } from "../src/paseo-adapter.ts";
-import { daemonTestGate, fakeProviderEntry, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, fakeProviderEntry, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -77,7 +77,7 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
         fakeplain: fakeProviderEntry("Fake plain", join(base, "fakeplain.log")),
       },
     });
-    connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+    connection = await connect(ownerConnection(daemon.home));
   }, 90_000);
 
   afterAll(async () => {
@@ -108,7 +108,8 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
       expect(agent.labels).toEqual({ "paseo-acp-bridge.session": agentId });
       expect(agent.title).toBe("hello p1");
       const page = await handle.timeline.refetch({ direction: "after", limit: 50 });
-      expect(page.entries.map((entry) => entry.item)).toEqual([
+      // Since 0.23 a user message also names its `author` (an account of the host).
+      expect(page.entries.map(({ item: { author: _author, ...item } }: any) => item)).toEqual([
         { type: "user_message", text: "hello p1", clientMessageId, messageId: clientMessageId },
         { type: "assistant_message", text: "Fake reply to: hello p1", messageId: "t1-answer" },
       ] as any);
@@ -231,9 +232,9 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
       expect(step.result).toEqual({ resolved: undefined });
       expect(step.requests).toEqual(["session/set_model"]);
       expect(step.agent.model).toBe("fake-deep");
-      // Observed in 0.18.1: after a live model change the runtime info names the provider kind,
-      // not the provider ID, so the provider must not be read from it.
-      expect(step.agent.runtimeInfo.provider).toBe("acp");
+      // From 0.18.1 to 0.20.3 the runtime info named the provider kind ("acp") after a live model
+      // change; 0.23 names the provider ID. The bridge reads the provider from the agent.
+      expect(step.agent.runtimeInfo.provider).toBe("fakel");
       expect(step.agent.provider).toBe("fakel");
 
       step = await set("fakel", agent, () => connection.setAgentModel(agent.agentId, "bogus"));
@@ -303,7 +304,7 @@ describe.skipIf(!gate.enabled)(`probes: creation, setters and commands${gate.ena
 
     test("P2 a mode change reaches other clients as an agent_update snapshot", async () => {
       const agent = await created("fakel");
-      const other = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      const other = await connect(ownerConnection(daemon.home));
       try {
         const updates: any[] = [];
         other.api.agents.subscribe((update) => updates.push(update));

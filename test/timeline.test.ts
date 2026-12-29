@@ -141,14 +141,14 @@ describe("Timeline items as ACP updates", () => {
     expect(edit).toMatchObject({ content: [{ type: "diff", path: "<cwd>/README.md", oldText: "# Example\n", newText: "# Example\n\nMore.\n" }], locations: [{ path: "<cwd>/README.md" }] });
   });
 
-  test("todos become a plan; Paseo keeps no priority and only done or not done", () => {
+  test("todos become a plan with the step in progress (Paseo 0.22.2); Paseo keeps no priority", () => {
     const plan = updatesOf(mapLive(loadFixture("three-turns"))).map((n) => n.update).find((u) => u.sessionUpdate === "plan");
     expect(plan).toEqual({
       sessionUpdate: "plan",
       entries: [
         { content: "Read the file", priority: "medium", status: "completed" },
         { content: "Edit the file", priority: "medium", status: "completed" },
-        { content: "Run the check", priority: "medium", status: "pending" },
+        { content: "Run the check", priority: "medium", status: "in_progress" },
       ],
     });
     expect(planEntries([{ text: "x", completed: false, status: "in_progress" }])[0]!.status).toBe("in_progress");
@@ -248,7 +248,7 @@ describe("Turn notifications", () => {
   test("a turn sent by nobody this bridge knows is other; with no message ID Paseo makes one", () => {
     const fixture = loadFixture("fail");
     const user = fixture.live.find((m) => m.event.type === "timeline")!.event as { item: { clientMessageId?: string } };
-    expect(user.item.clientMessageId).toBe("uuid-3");
+    expect(user.item.clientMessageId).toBe("uuid-1");
     const params = turns(mapLive(fixture));
     expect(params.map((p) => [p.state, p.origin])).toEqual([
       ["started", "other"],
@@ -275,6 +275,62 @@ describe("Turn notifications", () => {
     expect(mapper.stream({ agentId: "s", event: { type: "turn_started", provider: "fake", turnId: "t1" } } as never)).toEqual([]);
     expect(mapper.flush()).toEqual([{ type: "turn", params: { sessionId: "s", turnId: "t1", state: "started", origin: "self" } }]);
     expect(mapper.turnOrigin("t1")).toBe("self");
+  });
+
+  describe("a user message before its turn_started (Paseo 0.23), or after it (up to 0.20)", () => {
+    const live = (event: object, seq?: number) => ({ agentId: "s", ...(seq === undefined ? {} : { seq, epoch: "e1" }), event: { provider: "fake", ...event } }) as never;
+    const message = (turnId: string, clientMessageId: string, seq = 1) => live({ type: "timeline", turnId, item: { type: "user_message", text: "hi", clientMessageId } }, seq);
+    const start = (turnId: string) => live({ type: "turn_started", turnId });
+    const brief = (outputs: MappedOutput[]) =>
+      outputs.map((o) => (o.type === "turn" ? `${o.params.state} ${o.params.origin}` : o.type === "update" ? o.notification.update.sessionUpdate : o.type));
+
+    test("another client's: the turn starts first, then the message", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      expect(mapper.stream(message("t1", "theirs"))).toEqual([]);
+      expect(mapper.holding).toBe(true);
+      expect(brief(mapper.stream(start("t1")))).toEqual(["started other", "user_message_chunk"]);
+      expect(mapper.holding).toBe(false);
+    });
+
+    test("the message after the start, own and another client's", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.addOwnMessage("mine");
+      expect(mapper.stream(start("t1"))).toEqual([]);
+      expect(brief(mapper.stream(message("t1", "theirs")))).toEqual(["started other", "user_message_chunk"]);
+      expect(mapper.stream(start("t2"))).toEqual([]);
+      expect(brief(mapper.stream(message("t2", "mine", 2)))).toEqual(["started self"]);
+    });
+
+    test("another client's while an own message still waits: not taken for the own turn", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.addOwnMessage("mine");
+      mapper.stream(message("t1", "theirs"));
+      expect(brief(mapper.stream(start("t1")))).toEqual(["started other", "user_message_chunk"]);
+      expect(mapper.stream(message("t2", "mine", 2))).toEqual([]);
+      expect(brief(mapper.stream(start("t2")))).toEqual(["started self"]);
+    });
+
+    test("no turn_started in time: flush sends the message once, and a late start still knows whose it is", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.addOwnMessage("mine");
+      mapper.stream(message("t1", "theirs"));
+      expect(brief(mapper.flush())).toEqual(["user_message_chunk"]);
+      expect(mapper.flush()).toEqual([]);
+      expect(brief(mapper.stream(start("t1")))).toEqual(["started other"]);
+    });
+
+    test("a message that joins the running turn is sent at once", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.stream(message("t1", "theirs"));
+      mapper.stream(start("t1"));
+      expect(brief(mapper.stream(message("t1", "more", 2)))).toEqual(["user_message_chunk"]);
+    });
+
+    test("the next event releases a held message", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.stream(message("t1", "theirs"));
+      expect(brief(mapper.stream(live({ type: "timeline", turnId: "t1", item: { type: "assistant_message", text: "yo", messageId: "a" } }, 2)))).toEqual(["user_message_chunk", "agent_message_chunk"]);
+    });
   });
 
   test("permission events pass through for the permission module", () => {
