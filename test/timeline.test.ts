@@ -319,6 +319,15 @@ describe("Turn notifications", () => {
       expect(brief(mapper.stream(start("t1")))).toEqual(["started other"]);
     });
 
+    test("a reload while the message is held: it is not sent again, and the start still knows whose it is", () => {
+      const mapper = new TimelineMapper({ sessionId: "s" });
+      mapper.addOwnMessage("mine");
+      mapper.stream(message("t1", "theirs"));
+      mapper.resetHistory();
+      expect(mapper.holding).toBe(false);
+      expect(brief(mapper.stream(start("t1")))).toEqual(["started other"]);
+    });
+
     test("a message that joins the running turn is sent at once", () => {
       const mapper = new TimelineMapper({ sessionId: "s" });
       mapper.stream(message("t1", "theirs"));

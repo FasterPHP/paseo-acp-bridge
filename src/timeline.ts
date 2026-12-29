@@ -358,6 +358,8 @@ export class TimelineMapper {
     this.toolCalls.clear();
     this.reasoningId = null;
     this.sentText.clear();
+    // A held user message is in the history about to be sent; it still says whose turn starts.
+    if (this.early !== null) this.early.outputs = [];
   }
 
   /**
