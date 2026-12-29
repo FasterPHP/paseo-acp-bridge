@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createConnection, createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { connectionRoutes } from "../src/target.ts";
 
 export const PORT_MIN = 16700;
 export const PORT_MAX = 16799;
@@ -26,9 +27,9 @@ export const LIVE_PORT = 6767;
 /**
  * The built-in provider IDs a scratch daemon switches off when the installed Paseo cannot be asked:
  * Paseo's own (`@getpaseo/protocol` provider-config) and the providers its built-in plugins add
- * (0.18.1 and 0.20.3: antigravity, fx, goose, hermes, hoplite, muse).
+ * (antigravity, fx, goose, hermes, hoplite and muse; mistral-vibe since 0.22.2).
  */
-export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "fx", "goose", "hermes", "hoplite", "muse"] as const;
+export const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "fx", "goose", "hermes", "hoplite", "muse", "mistral-vibe"] as const;
 
 /**
  * The built-in providers of the installed Paseo: its own six plus one for each built-in provider
@@ -113,7 +114,7 @@ export interface StartOptions {
   providers?: Record<string, ProviderEntry>;
   /** Arguments added to the `fake` provider's command (for example `--sessions <file>`). */
   fakeArgs?: string[];
-  /** A bcrypt hash for `daemon.auth.password`: the daemon then wants that password (the home's local credential still works). */
+  /** A bcrypt hash for `daemon.auth.password`: the daemon then wants that password at its address (its owner endpoint, or an older one's local credential, still works). */
   passwordHash?: string;
   /** Seconds `paseo daemon start` may wait (default 60). */
   timeoutSeconds?: number;
@@ -218,6 +219,17 @@ export function readPidFile(home: string): PaseoPidFile | undefined {
   }
 }
 
+/**
+ * How a client that owns a scratch home reaches its daemon whatever its password, for `connect`: the
+ * owner endpoint the home publishes, else its address with its `local-credential` (before 0.22).
+ */
+export function ownerConnection(home: string): { endpoint: string; localCredential?: () => string | undefined } {
+  const [route] = connectionRoutes({ kind: "home", home, isDefault: false, source: "option" }, {});
+  if (route === undefined) throw new Error(`${home}/paseo.pid publishes no listen address`);
+  const { owner: _owner, ...options } = route;
+  return options;
+}
+
 export function scratchConfig(port: number, providers: Record<string, ProviderEntry>, passwordHash?: string): Record<string, unknown> {
   return {
     daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false }, ...(passwordHash === undefined ? {} : { auth: { password: passwordHash } }) },
@@ -231,6 +243,9 @@ function cliEnv(home: string, env: Record<string, string | undefined>): Record<s
   delete out.PASEO_HOST;
   delete out.PASEO_PASSWORD;
   out.PASEO_HOME = home;
+  // Paseo 0.22 and later puts its owner socket in `$XDG_RUNTIME_DIR/paseo`, the live daemon's
+  // directory too: a scratch daemon keeps its own inside its home.
+  out.XDG_RUNTIME_DIR = join(home, "run");
   return out;
 }
 
@@ -274,7 +289,7 @@ export async function startScratchDaemon(options: StartOptions = {}): Promise<Sc
     if (ownHome) rmSync(home, { recursive: true, force: true });
     throw new Error(bin.skip);
   }
-  mkdirSync(home, { recursive: true });
+  mkdirSync(join(home, "run"), { recursive: true, mode: 0o700 });
   const fakeLog = join(home, "fake-provider.log");
   const fake2Log = join(home, "fake2-provider.log");
   const providers: Record<string, ProviderEntry> = {

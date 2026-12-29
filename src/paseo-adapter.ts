@@ -3,7 +3,7 @@
 // beyond the documented public API goes through here, so a client upgrade is checked in one
 // place, by the contract test (test/adapter.contract.test.ts and its daemon variant).
 //
-// Internal or undocumented, in `@getpaseo/client` 0.17.5 and still in 0.20.3 (the setters gained an
+// Internal or undocumented, in `@getpaseo/client` 0.17.5 and still in 0.23.0 (the setters gained an
 // optional `expectedProvider` in 0.20, which the bridge does not pass):
 //   - `@getpaseo/client/node`: `createHostClient` (the transports: TCP, Unix socket, Windows pipe,
 //     SSH, relay offers) and `parseHostTarget` (the CLI's host grammar).
@@ -30,11 +30,11 @@ export type PaseoAgentSnapshot = Awaited<ReturnType<DaemonClient["importAgent"]>
 export type PaseoProviderNotice = Awaited<ReturnType<DaemonClient["setAgentMode"]>>;
 
 export interface PaseoConnectOptions {
-  /** The daemon endpoint or host URI, as `--host` or `paseo.pid`'s `listen` gives it. */
+  /** The daemon endpoint or host URI: `--host`, or a home's `listen` or owner endpoint from `paseo.pid`. */
   readonly endpoint: string;
   /** A password (`PASEO_PASSWORD` or the host URI's); never logged. */
   readonly password?: string;
-  /** Reads the home's `local-credential` when no password is given; never logged. */
+  /** Reads the home's `local-credential` (Paseo up to 0.21.6) when no password is given; never logged. */
   readonly localCredential?: () => string | undefined;
   readonly clientId?: string;
   readonly appVersion?: string;
@@ -100,12 +100,15 @@ export function wrapDaemonClient(client: DaemonClient): PaseoConnection {
 
 /** Builds the `DaemonClient` for a target without connecting (exported for the contract test). */
 export function createDaemonClient(options: PaseoConnectOptions): DaemonClient {
+  // Read once per client: since 0.22 the SDK takes the value, not a function, so after an older
+  // daemon with a password restarts (with a new credential) the bridge has to connect afresh.
+  const legacyLocalCredential = options.password ? undefined : options.localCredential?.();
   return createHostClient(options.endpoint, {
     clientId: options.clientId ?? `paseo-acp-bridge-${crypto.randomUUID()}`,
     clientType: "cli",
     ...(options.appVersion === undefined ? {} : { appVersion: options.appVersion }),
     ...(options.password ? { password: options.password } : {}),
-    ...(!options.password && options.localCredential ? { localCredential: options.localCredential } : {}),
+    ...(legacyLocalCredential ? { legacyLocalCredential } : {}),
     connectTimeoutMs: options.connectTimeoutMs ?? 2000,
     reconnect: { enabled: true, ...options.reconnect },
   });

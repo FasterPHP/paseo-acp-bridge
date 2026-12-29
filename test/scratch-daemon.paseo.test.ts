@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../src/paseo-adapter.ts";
-import { canConnect, daemonTestGate, PORT_MAX, PORT_MIN, startScratchDaemon } from "./scratch-daemon.ts";
+import { canConnect, daemonTestGate, ownerConnection, PORT_MAX, PORT_MIN, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -18,7 +18,8 @@ describe.skipIf(!gate.enabled)(`scratch daemon${gate.enabled ? "" : ` (skipped: 
       const pid = JSON.parse(readFileSync(join(daemon.home, "paseo.pid"), "utf8"));
       expect(pid.listen).toBe(`127.0.0.1:${daemon.port}`);
       expect(pid.serverId).toMatch(/^srv_/);
-      expect(existsSync(join(daemon.home, "local-credential"))).toBe(true);
+      // Its owner socket is inside its own home, not beside the live daemon's.
+      if (pid.ownerEndpoint !== undefined) expect(pid.ownerEndpoint).toMatch(/\/paseo(-\d+)?\/owner-[0-9a-f]{16}\.sock$/);
       expect(await canConnect(daemon.listen)).toBe(true);
       await daemon.stop();
       stopped = true;
@@ -39,7 +40,7 @@ describe.skipIf(!gate.enabled)(`scratch daemon${gate.enabled ? "" : ` (skipped: 
   test("both fake providers are ready, with their labels, models and thinking options", async () => {
     const daemon = await startScratchDaemon();
     try {
-      const connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      const connection = await connect(ownerConnection(daemon.home));
       try {
         const snapshot = await connection.api.providers.waitForReady({ timeoutMs: 60_000 });
         const entry = (id: string) => snapshot.entries.find((candidate) => candidate.provider === id) as any;
@@ -67,7 +68,7 @@ describe.skipIf(!gate.enabled)(`scratch daemon${gate.enabled ? "" : ` (skipped: 
   test("offers only the configured providers: no built-in provider is enabled", async () => {
     const daemon = await startScratchDaemon();
     try {
-      const connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+      const connection = await connect(ownerConnection(daemon.home));
       try {
         const snapshot = await connection.api.providers.waitForReady({ timeoutMs: 60_000 });
         // Paseo lists the switched-off built-ins too (disabled, "unavailable"); none may be enabled.

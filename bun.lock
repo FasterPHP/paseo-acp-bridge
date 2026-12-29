@@ -6,8 +6,8 @@
       "name": "paseo-acp-bridge",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.14.0",
-        "@getpaseo/client": "0.20.3",
-        "@getpaseo/protocol": "0.20.3",
+        "@getpaseo/client": "0.23.0",
+        "@getpaseo/protocol": "0.23.0",
       },
       "devDependencies": {
         "@types/bun": "1.4.2",
@@ -18,11 +18,11 @@
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.14.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-gIfxCVWL2utf8I84YBmQZN69QodUSrgAyaU2rWyd2eNQ+ZXQbue/hPGIAPye4x3zJ4RwAjJpe9qdaRg59xhjyg=="],
 
-    "@getpaseo/client": ["@getpaseo/client@0.20.3", "", { "dependencies": { "@getpaseo/protocol": "0.20.3", "@getpaseo/relay": "0.20.3", "ws": "8.20.0", "zod": "4.4.3" } }, "sha512-EHHorixLhNSgNTK0Q+Th5HDWO/FyEqh7H/5CpiBWt8+3QDtoYuNM5QDeqjUCsZDjuzEx+NqPw0kie9Z4xZzesw=="],
+    "@getpaseo/client": ["@getpaseo/client@0.23.0", "", { "dependencies": { "@getpaseo/protocol": "0.23.0", "@getpaseo/relay": "0.23.0", "@noble/curves": "2.4.0", "ws": "8.23.2", "zod": "4.6.7" } }, "sha512-AgLFtcCkqU1AZRHD8cabT2CZ+ZnfpAbAKhjFnB2m55RCUaL7hrY8Kf9UNxYw5g1SHnIidUnXWaZW9+LJ9Fi2JA=="],
 
-    "@getpaseo/protocol": ["@getpaseo/protocol@0.20.3", "", { "dependencies": { "semver": "7.8.5", "zod": "4.4.3" } }, "sha512-yLWvDiJ0V5rCGK5IhiNkYs1quOKmKh4Nij7LQt0jibM27H6Hwx0rh5au/e7shqsU1yC0NVw1LdgdmJEjLMfQ0g=="],
+    "@getpaseo/protocol": ["@getpaseo/protocol@0.23.0", "", { "dependencies": { "semver": "7.8.5", "zod": "4.6.7" } }, "sha512-pQWbszQ699REYZFAnYdDVfh2Inm+o3pC5CH6gR0szoIgvhsnCLIDWkfVw0jh12tUOewJ5Gkn+zwYsyns86S62g=="],
 
-    "@getpaseo/relay": ["@getpaseo/relay@0.20.3", "", { "dependencies": { "@noble/ciphers": "2.4.0", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "base64-js": "1.5.1", "tweetnacl": "1.0.3", "ws": "8.20.0" } }, "sha512-lpiJXrapDvizr1H+wBrKfqIbgYGZmFXOsWRTVvMHugWbMurPbv4VW4WGFJThLxtP1X8trbrewR+IIk1ohdCFlg=="],
+    "@getpaseo/relay": ["@getpaseo/relay@0.23.0", "", { "dependencies": { "@noble/ciphers": "2.4.0", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "base64-js": "1.5.1", "tweetnacl": "1.0.3", "ws": "8.23.2" } }, "sha512-i0jD2SeTQ8/4K1VUFwHk24TY313xDP2boxEadwt5POdSIcoVWSHMLgmoBb0pWtZu6v4+kYWHTvNs4k5LTXuXbw=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
@@ -86,12 +86,8 @@
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
-    "ws": ["ws@8.20.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-sAt8BhgNbzCtgGbt2OxmpuryO63ZoDk/sqaB/znQm94T4fCEsy/yV+7CdC1kJhOU9lboAEU7R3kquuycDoibVA=="],
+    "ws": ["ws@8.23.2", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
-
-    "@getpaseo/client/zod": ["zod@4.4.3", "", {}, "sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ=="],
-
-    "@getpaseo/protocol/zod": ["zod@4.4.3", "", {}, "sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ=="],
   }
 }

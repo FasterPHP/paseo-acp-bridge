@@ -2,12 +2,12 @@
 // provider's `--sessions` store: a new workspace in the import folder is distinct from the folder's
 // existing one, and a named workspace is joined.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection } from "../src/paseo-adapter.ts";
 import { AcpTestClient } from "./acp-client.ts";
 import { BRIDGE_MAIN } from "./bridge-process.ts";
-import { daemonTestGate, FAKE_PROVIDER_MAIN, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, FAKE_PROVIDER_MAIN, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -37,7 +37,7 @@ describe.skipIf(!gate.enabled)(`import with a workspace choice against a scratch
       await direct.close();
     }
     daemon = await startScratchDaemon({ fakeArgs: args });
-    connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+    connection = await connect(ownerConnection(daemon.home));
   }, 90_000);
 
   afterAll(async () => {

@@ -87,18 +87,22 @@ export type WorkspaceDescriptor = Pick<PaseoWorkspace, "id" | "name" | "projectR
 };
 
 export function workspaceEntry(workspace: WorkspaceDescriptor): WorkspaceEntry {
+  // `projectRootPath` is null for a workspace without a project (Paseo 0.22), which the daemon hides
+  // from a client that does not say it knows them, as this one does not.
+  const path = workspace.workspaceDirectory ?? workspace.projectRootPath ?? "";
+  const root = workspace.projectRootPath ?? path;
   return {
     id: workspace.id,
     name: workspace.name,
     ...(workspace.title ? { title: workspace.title } : {}),
-    path: workspace.workspaceDirectory ?? workspace.projectRootPath,
+    path,
     kind: workspace.workspaceKind ?? null,
     status: workspace.status ?? null,
     activityAt: workspace.activityAt ?? null,
     project: {
       id: workspace.projectId ?? null,
-      name: workspace.projectCustomName || workspace.projectDisplayName || basename(workspace.projectRootPath),
-      root: workspace.projectRootPath,
+      name: workspace.projectCustomName || workspace.projectDisplayName || basename(root),
+      root,
     },
   };
 }

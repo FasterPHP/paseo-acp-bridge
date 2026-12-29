@@ -3,8 +3,9 @@
 //
 // - Detection: a home with no published endpoint (`paseo.pid`) is unreachable at once; otherwise
 //   the bridge connects for at most `connectTimeoutMs` (1.5 s, so that with the bridge's own
-//   start-up `initialize` is answered within 2 s). Whether the pid file's process is alive is never
-//   asked: from a sandbox or another namespace it misleads.
+//   start-up `initialize` is answered within 2 s): to the home's owner endpoint first, when it
+//   publishes one, then to its address (src/target.ts `connectionRoutes`). Whether the pid file's
+//   process is alive is never asked: from a sandbox or another namespace it misleads.
 // - The connection: once made, the SDK reconnects on its own; its states are mapped to `connected`,
 //   `reconnecting` and `disconnected` (given up) and reported to listeners, which the agent turns
 //   into `_paseo/connection` notifications.
@@ -22,7 +23,7 @@ import { delimiter, join } from "node:path";
 import { bridgeError } from "./errors.ts";
 import { DebugLog } from "./log.ts";
 import { connect as adapterConnect, PaseoConnectError, type PaseoConnectOptions, type PaseoConnection, type PaseoConnectionState } from "./paseo-adapter.ts";
-import { describeTarget, publishedDaemon, resolveCredentials, targetEndpoint, type Target } from "./target.ts";
+import { connectionRoutes, describeTarget, publishedDaemon, type Route, type Target } from "./target.ts";
 import { isRemoteTarget } from "./workspaces.ts";
 
 type Env = Record<string, string | undefined>;
@@ -215,21 +216,16 @@ export class Daemon {
   }
 
   private async tryConnect(timeoutMs: number): Promise<boolean> {
-    const endpoint = targetEndpoint(this.target);
+    const routes = connectionRoutes(this.target, this.env);
     const where = describeTarget(this.target);
-    if (endpoint === undefined) {
+    if (routes.length === 0) {
       this.log.log("no endpoint published", { target: where });
       this.statusValue = "unreachable";
       return false;
     }
     const started = Date.now();
     try {
-      const connection = await this.connectImpl({
-        endpoint,
-        ...resolveCredentials(this.target, endpoint, this.env),
-        connectTimeoutMs: timeoutMs,
-        ...(this.appVersion === undefined ? {} : { appVersion: this.appVersion }),
-      });
+      const { connection, route } = await this.connectRoutes(routes, timeoutMs);
       if (this.closed) {
         await connection.close().catch(() => undefined);
         return false;
@@ -241,7 +237,7 @@ export class Daemon {
       }
       this.authFailed = false;
       this.adopt(connection);
-      this.log.log("connected", { target: where, ms: Date.now() - started, serverId: connection.serverId() });
+      this.log.log("connected", { target: where, ms: Date.now() - started, serverId: connection.serverId(), via: route.owner ? "owner endpoint" : "address" });
       return true;
     } catch (error) {
       this.statusValue = "unreachable";
@@ -249,6 +245,29 @@ export class Daemon {
       this.log.log("unreachable", { target: where, ms: Date.now() - started, reason: error instanceof Error ? error.message : String(error) });
       return false;
     }
+  }
+
+  /** Connects by the first route that opens, all of them within `timeoutMs`; rejects with the last one's failure. */
+  private async connectRoutes(routes: readonly Route[], timeoutMs: number, options: Pick<PaseoConnectOptions, "reconnect"> = {}): Promise<{ connection: PaseoConnection; route: Route }> {
+    const deadline = Date.now() + timeoutMs;
+    let failure: unknown = new PaseoConnectError("no endpoint");
+    for (const { owner, ...route } of routes) {
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      try {
+        const connection = await this.connectImpl({
+          ...route,
+          ...options,
+          connectTimeoutMs: left,
+          ...(this.appVersion === undefined ? {} : { appVersion: this.appVersion }),
+        });
+        return { connection, route: { owner, ...route } };
+      } catch (error) {
+        failure = error;
+        if (owner) this.log.log("owner endpoint not reachable", { target: describeTarget(this.target), reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    throw failure;
   }
 
   private adopt(connection: PaseoConnection): void {
@@ -367,19 +386,13 @@ export class Daemon {
   }
 
   private async tryProbe(): Promise<boolean> {
-    const endpoint = targetEndpoint(this.target);
-    if (endpoint === undefined) {
+    const routes = connectionRoutes(this.target, this.env);
+    if (routes.length === 0) {
       this.log.log("probe: no endpoint published", { target: describeTarget(this.target) });
       return false;
     }
     try {
-      const connection = await this.connectImpl({
-        endpoint,
-        ...resolveCredentials(this.target, endpoint, this.env),
-        connectTimeoutMs: this.connectTimeoutMs,
-        reconnect: { enabled: false },
-        ...(this.appVersion === undefined ? {} : { appVersion: this.appVersion }),
-      });
+      const { connection } = await this.connectRoutes(routes, this.connectTimeoutMs, { reconnect: { enabled: false } });
       await connection.close().catch(() => undefined);
       return true;
     } catch (error) {
@@ -391,7 +404,7 @@ export class Daemon {
   /** `daemon_auth_failed`: the daemon is there and refuses the bridge's credentials. */
   authFailedError() {
     const where = describeTarget(this.target);
-    return bridgeError("daemon_auth_failed", `Paseo refused the bridge's credentials (${where}); check \`PASEO_PASSWORD\` or the home's \`local-credential\``, where);
+    return bridgeError("daemon_auth_failed", `Paseo refused the bridge's credentials (${where}); check \`PASEO_PASSWORD\``, where);
   }
 
   /** The error for a call that finds no live connection: the credentials were refused, or the daemon is unreachable. */

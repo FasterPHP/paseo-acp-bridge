@@ -117,6 +117,14 @@
       }
     },
     {
+      "type": "permission_resolved",
+      "requestId": "uuid-3",
+      "resolution": {
+        "behavior": "deny",
+        "selectedActionId": "no"
+      }
+    },
+    {
       "type": "update",
       "notification": {
         "sessionId": "agent-1",
@@ -169,14 +177,6 @@
         "turnId": "uuid-1",
         "state": "completed",
         "origin": "self"
-      }
-    },
-    {
-      "type": "permission_resolved",
-      "requestId": "uuid-3",
-      "resolution": {
-        "behavior": "deny",
-        "selectedActionId": "no"
       }
     }
   ],

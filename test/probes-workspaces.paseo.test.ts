@@ -4,10 +4,10 @@
 // the host path), and the live updates a listing client receives when another client adds a
 // workspace.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type PaseoConnection } from "../src/paseo-adapter.ts";
-import { daemonTestGate, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 const isRoot = process.getuid?.() === 0;
@@ -42,9 +42,8 @@ describe.skipIf(!gate.enabled)(`probes: workspaces${gate.enabled ? "" : ` (skipp
 
   beforeAll(async () => {
     daemon = await startScratchDaemon();
-    const localCredential = () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim();
-    lister = await connect({ endpoint: daemon.listen, localCredential });
-    other = await connect({ endpoint: daemon.listen, localCredential });
+    lister = await connect(ownerConnection(daemon.home));
+    other = await connect(ownerConnection(daemon.home));
     root = mkdtempSync(join(process.env.PASEO_BRIDGE_TEST_BASE!, "probe-ws-"));
   }, 90_000);
 

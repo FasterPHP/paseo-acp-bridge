@@ -1,5 +1,5 @@
 {
-  "paseo": "0.17.5",
+  "paseo": "0.23.0",
   "scenario": "cancel",
   "description": "One turn `held` (own-1), cancelled.",
   "agentId": "agent-1",
@@ -10,29 +10,35 @@
     {
       "agentId": "agent-1",
       "event": {
-        "type": "turn_started",
-        "provider": "fake",
-        "turnId": "uuid-1"
-      },
-      "timestamp": "2026-01-01T00:00:00.000Z",
-      "subscriptionId": "uuid-2"
-    },
-    {
-      "agentId": "agent-1",
-      "event": {
         "type": "timeline",
         "provider": "fake",
         "item": {
           "type": "user_message",
           "text": "held",
           "messageId": "own-1",
-          "clientMessageId": "own-1"
+          "clientMessageId": "own-1",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "turnId": "uuid-1"
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 1,
+      "seqStart": 1,
       "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
       "subscriptionId": "uuid-2"
     },
     {
@@ -59,6 +65,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 2,
+      "seqStart": 2,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -82,15 +89,15 @@
       "provider": "fake",
       "cwd": "<cwd>",
       "workspaceId": "workspace-1",
-      "model": null,
+      "model": "fake-fast",
       "thinkingOptionId": null,
       "effectiveThinkingOptionId": null,
       "runtimeInfo": {
         "provider": "fake",
         "sessionId": "fake-session-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
-        "modeId": null,
+        "modeId": "code",
         "extra": {
           "title": "cancel",
           "updatedAt": null
@@ -101,7 +108,9 @@
       "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
       "status": "idle",
       "activeTurn": null,
+      "lastSettledTurnId": "uuid-1",
       "capabilities": {
+        "supportsAppendSystemPrompt": false,
         "supportsStreaming": true,
         "supportsSessionPersistence": true,
         "supportsSessionListing": true,
@@ -111,10 +120,22 @@
         "supportsToolInvocations": true,
         "supportsRewindConversation": false,
         "supportsRewindFiles": false,
-        "supportsRewindBoth": false
+        "supportsRewindBoth": false,
+        "supportsHttpMcpServers": true
       },
-      "currentModeId": null,
-      "availableModes": [],
+      "currentModeId": "code",
+      "availableModes": [
+        {
+          "id": "ask",
+          "label": "Ask",
+          "description": "Answers only"
+        },
+        {
+          "id": "code",
+          "label": "Code",
+          "description": "Edits files"
+        }
+      ],
       "features": [
         {
           "type": "toggle",
@@ -145,6 +166,7 @@
         "metadata": {
           "provider": "acp",
           "cwd": "<cwd>",
+          "model": "fake-fast",
           "title": "cancel"
         }
       },
@@ -152,9 +174,11 @@
       "labels": {},
       "metadata": {},
       "archivedAt": null,
-      "requiresAttention": true,
-      "attentionReason": "finished",
-      "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+      "requiresAttention": false,
+      "attentionReason": null,
+      "attentionTimestamp": null,
+      "waitingOn": 0,
+      "localWaitingOn": 0
     },
     "direction": "after",
     "projection": "projected",
@@ -177,6 +201,9 @@
     },
     "hasOlder": false,
     "hasNewer": false,
+    "retirements": [],
+    "activeSegmentStartSeq": 0,
+    "totalCount": 2,
     "entries": [
       {
         "provider": "fake",
@@ -184,7 +211,12 @@
           "type": "user_message",
           "text": "held",
           "clientMessageId": "own-1",
-          "messageId": "own-1"
+          "messageId": "own-1",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "timestamp": "2026-01-01T00:00:00.000Z",
         "seqStart": 1,
@@ -229,15 +261,15 @@
         "provider": "fake",
         "cwd": "<cwd>",
         "workspaceId": "workspace-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
         "effectiveThinkingOptionId": null,
         "runtimeInfo": {
           "provider": "fake",
           "sessionId": "fake-session-1",
-          "model": null,
+          "model": "fake-fast",
           "thinkingOptionId": null,
-          "modeId": null,
+          "modeId": "code",
           "extra": {
             "title": "cancel",
             "updatedAt": null
@@ -248,7 +280,9 @@
         "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
         "status": "idle",
         "activeTurn": null,
+        "lastSettledTurnId": "uuid-1",
         "capabilities": {
+          "supportsAppendSystemPrompt": false,
           "supportsStreaming": true,
           "supportsSessionPersistence": true,
           "supportsSessionListing": true,
@@ -258,10 +292,22 @@
           "supportsToolInvocations": true,
           "supportsRewindConversation": false,
           "supportsRewindFiles": false,
-          "supportsRewindBoth": false
+          "supportsRewindBoth": false,
+          "supportsHttpMcpServers": true
         },
-        "currentModeId": null,
-        "availableModes": [],
+        "currentModeId": "code",
+        "availableModes": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "description": "Answers only"
+          },
+          {
+            "id": "code",
+            "label": "Code",
+            "description": "Edits files"
+          }
+        ],
         "features": [
           {
             "type": "toggle",
@@ -292,6 +338,7 @@
           "metadata": {
             "provider": "acp",
             "cwd": "<cwd>",
+            "model": "fake-fast",
             "title": "cancel"
           }
         },
@@ -299,9 +346,11 @@
         "labels": {},
         "metadata": {},
         "archivedAt": null,
-        "requiresAttention": true,
-        "attentionReason": "finished",
-        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+        "requiresAttention": false,
+        "attentionReason": null,
+        "attentionTimestamp": null,
+        "waitingOn": 0,
+        "localWaitingOn": 0
       },
       "direction": "after",
       "projection": "projected",
@@ -324,6 +373,9 @@
       },
       "hasOlder": false,
       "hasNewer": false,
+      "retirements": [],
+      "activeSegmentStartSeq": 0,
+      "totalCount": 2,
       "entries": [
         {
           "provider": "fake",
@@ -331,7 +383,12 @@
             "type": "user_message",
             "text": "held",
             "clientMessageId": "own-1",
-            "messageId": "own-1"
+            "messageId": "own-1",
+            "author": {
+              "accountId": "owner",
+              "label": "Owner",
+              "avatarRevision": null
+            }
           },
           "timestamp": "2026-01-01T00:00:00.000Z",
           "seqStart": 1,

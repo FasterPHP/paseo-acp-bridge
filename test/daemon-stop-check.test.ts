@@ -13,7 +13,7 @@ function fakeConnection() {
   const listeners = new Set<(state: PaseoConnectionState) => void>();
   const connection = {
     serverId: () => "srv_fake",
-    serverVersion: () => "0.20.3",
+    serverVersion: () => "0.23.0",
     connectionState: () => ({ status: "connected" }),
     subscribeConnectionStatus: (listener: (state: PaseoConnectionState) => void) => {
       listeners.add(listener);

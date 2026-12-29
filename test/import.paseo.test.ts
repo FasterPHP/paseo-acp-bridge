@@ -14,7 +14,7 @@ import { createSessionHandler } from "../src/session-handler.ts";
 import { selectTarget } from "../src/target.ts";
 import { AcpTestClient } from "./acp-client.ts";
 import { BRIDGE_MAIN, caught, spawnBridge } from "./bridge-process.ts";
-import { daemonTestGate, FAKE_PROVIDER_MAIN, startScratchDaemon, type ScratchDaemon } from "./scratch-daemon.ts";
+import { daemonTestGate, FAKE_PROVIDER_MAIN, ownerConnection, type ScratchDaemon, startScratchDaemon } from "./scratch-daemon.ts";
 
 const gate = daemonTestGate();
 
@@ -53,7 +53,7 @@ describe.skipIf(!gate.enabled)(`import against a scratch daemon${gate.enabled ? 
       await direct.close();
     }
     daemon = await startScratchDaemon({ fakeArgs: args });
-    connection = await connect({ endpoint: daemon.listen, localCredential: () => readFileSync(join(daemon.home, "local-credential"), "utf8").trim() });
+    connection = await connect(ownerConnection(daemon.home));
   }, 90_000);
 
   afterAll(async () => {

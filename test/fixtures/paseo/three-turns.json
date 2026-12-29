@@ -1,5 +1,5 @@
 {
-  "paseo": "0.17.5",
+  "paseo": "0.23.0",
   "scenario": "three-turns",
   "description": "Turn 1 `hello there` (own-1); turn 2 `please use tools` sent by another client (other-2); turn 3 `permission please` (own-3), answered `yes-always`.",
   "agentId": "agent-1",
@@ -11,29 +11,35 @@
     {
       "agentId": "agent-1",
       "event": {
-        "type": "turn_started",
-        "provider": "fake",
-        "turnId": "uuid-1"
-      },
-      "timestamp": "2026-01-01T00:00:00.000Z",
-      "subscriptionId": "uuid-2"
-    },
-    {
-      "agentId": "agent-1",
-      "event": {
         "type": "timeline",
         "provider": "fake",
         "item": {
           "type": "user_message",
           "text": "hello there",
           "messageId": "own-1",
-          "clientMessageId": "own-1"
+          "clientMessageId": "own-1",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "turnId": "uuid-1"
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 1,
+      "seqStart": 1,
       "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-1"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
       "subscriptionId": "uuid-2"
     },
     {
@@ -60,6 +66,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 2,
+      "seqStart": 2,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -68,9 +75,39 @@
       "event": {
         "type": "turn_completed",
         "provider": "fake",
-        "turnId": "uuid-1"
+        "turnId": "uuid-1",
+        "metrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ]
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "timeline",
+        "provider": "fake",
+        "item": {
+          "type": "user_message",
+          "text": "please use tools",
+          "messageId": "other-2",
+          "clientMessageId": "other-2",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
+        },
+        "turnId": "uuid-3"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "seq": 3,
+      "seqStart": 3,
+      "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
     {
@@ -89,24 +126,6 @@
         "type": "timeline",
         "provider": "fake",
         "item": {
-          "type": "user_message",
-          "text": "please use tools",
-          "messageId": "other-2",
-          "clientMessageId": "other-2"
-        },
-        "turnId": "uuid-3"
-      },
-      "timestamp": "2026-01-01T00:00:00.000Z",
-      "seq": 3,
-      "epoch": "epoch-1",
-      "subscriptionId": "uuid-2"
-    },
-    {
-      "agentId": "agent-1",
-      "event": {
-        "type": "timeline",
-        "provider": "fake",
-        "item": {
           "type": "reasoning",
           "text": "Thinking about the files."
         },
@@ -114,6 +133,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 4,
+      "seqStart": 4,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -142,6 +162,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 5,
+      "seqStart": 5,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -171,6 +192,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 6,
+      "seqStart": 6,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -203,6 +225,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 7,
+      "seqStart": 7,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -216,15 +239,18 @@
           "items": [
             {
               "text": "Read the file",
-              "completed": true
+              "completed": true,
+              "status": "completed"
             },
             {
               "text": "Edit the file",
-              "completed": true
+              "completed": true,
+              "status": "completed"
             },
             {
               "text": "Run the check",
-              "completed": false
+              "completed": false,
+              "status": "in_progress"
             }
           ]
         },
@@ -232,6 +258,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 8,
+      "seqStart": 8,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -249,6 +276,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 9,
+      "seqStart": 9,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -257,17 +285,13 @@
       "event": {
         "type": "turn_completed",
         "provider": "fake",
-        "turnId": "uuid-3"
-      },
-      "timestamp": "2026-01-01T00:00:00.000Z",
-      "subscriptionId": "uuid-2"
-    },
-    {
-      "agentId": "agent-1",
-      "event": {
-        "type": "turn_started",
-        "provider": "fake",
-        "turnId": "uuid-4"
+        "turnId": "uuid-3",
+        "metrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ]
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "subscriptionId": "uuid-2"
@@ -281,13 +305,29 @@
           "type": "user_message",
           "text": "permission please",
           "messageId": "own-3",
-          "clientMessageId": "own-3"
+          "clientMessageId": "own-3",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "turnId": "uuid-4"
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 10,
+      "seqStart": 10,
       "epoch": "epoch-1",
+      "subscriptionId": "uuid-2"
+    },
+    {
+      "agentId": "agent-1",
+      "event": {
+        "type": "turn_started",
+        "provider": "fake",
+        "turnId": "uuid-4"
+      },
+      "timestamp": "2026-01-01T00:00:00.000Z",
       "subscriptionId": "uuid-2"
     },
     {
@@ -315,6 +355,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 11,
+      "seqStart": 11,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -441,6 +482,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 12,
+      "seqStart": 11,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -458,6 +500,7 @@
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "seq": 13,
+      "seqStart": 13,
       "epoch": "epoch-1",
       "subscriptionId": "uuid-2"
     },
@@ -466,7 +509,13 @@
       "event": {
         "type": "turn_completed",
         "provider": "fake",
-        "turnId": "uuid-4"
+        "turnId": "uuid-4",
+        "metrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ]
       },
       "timestamp": "2026-01-01T00:00:00.000Z",
       "subscriptionId": "uuid-2"
@@ -480,15 +529,15 @@
       "provider": "fake",
       "cwd": "<cwd>",
       "workspaceId": "workspace-1",
-      "model": null,
+      "model": "fake-fast",
       "thinkingOptionId": null,
       "effectiveThinkingOptionId": null,
       "runtimeInfo": {
         "provider": "fake",
         "sessionId": "fake-session-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
-        "modeId": null,
+        "modeId": "code",
         "extra": {
           "title": "three turns",
           "updatedAt": null
@@ -499,7 +548,9 @@
       "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
       "status": "idle",
       "activeTurn": null,
+      "lastSettledTurnId": "uuid-4",
       "capabilities": {
+        "supportsAppendSystemPrompt": false,
         "supportsStreaming": true,
         "supportsSessionPersistence": true,
         "supportsSessionListing": true,
@@ -509,10 +560,22 @@
         "supportsToolInvocations": true,
         "supportsRewindConversation": false,
         "supportsRewindFiles": false,
-        "supportsRewindBoth": false
+        "supportsRewindBoth": false,
+        "supportsHttpMcpServers": true
       },
-      "currentModeId": null,
-      "availableModes": [],
+      "currentModeId": "code",
+      "availableModes": [
+        {
+          "id": "ask",
+          "label": "Ask",
+          "description": "Answers only"
+        },
+        {
+          "id": "code",
+          "label": "Code",
+          "description": "Edits files"
+        }
+      ],
       "features": [
         {
           "type": "toggle",
@@ -543,6 +606,7 @@
         "metadata": {
           "provider": "acp",
           "cwd": "<cwd>",
+          "model": "fake-fast",
           "title": "three turns"
         }
       },
@@ -552,7 +616,9 @@
       "archivedAt": null,
       "requiresAttention": true,
       "attentionReason": "finished",
-      "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+      "attentionTimestamp": "2026-01-01T00:00:00.000Z",
+      "waitingOn": 0,
+      "localWaitingOn": 0
     },
     "direction": "after",
     "projection": "projected",
@@ -575,6 +641,9 @@
     },
     "hasOlder": false,
     "hasNewer": false,
+    "retirements": [],
+    "activeSegmentStartSeq": 0,
+    "totalCount": 12,
     "entries": [
       {
         "provider": "fake",
@@ -582,7 +651,12 @@
           "type": "user_message",
           "text": "hello there",
           "clientMessageId": "own-1",
-          "messageId": "own-1"
+          "messageId": "own-1",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "timestamp": "2026-01-01T00:00:00.000Z",
         "seqStart": 1,
@@ -612,6 +686,12 @@
             "endSeq": 2
           }
         ],
+        "turnMetrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ],
         "turnId": "uuid-1",
         "collapsed": []
       },
@@ -621,7 +701,12 @@
           "type": "user_message",
           "text": "please use tools",
           "clientMessageId": "other-2",
-          "messageId": "other-2"
+          "messageId": "other-2",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "timestamp": "2026-01-01T00:00:00.000Z",
         "seqStart": 3,
@@ -755,14 +840,17 @@
           "items": [
             {
               "text": "Read the file",
+              "status": "completed",
               "completed": true
             },
             {
               "text": "Edit the file",
+              "status": "completed",
               "completed": true
             },
             {
               "text": "Run the check",
+              "status": "in_progress",
               "completed": false
             }
           ]
@@ -795,6 +883,12 @@
             "endSeq": 9
           }
         ],
+        "turnMetrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ],
         "turnId": "uuid-3",
         "collapsed": []
       },
@@ -804,7 +898,12 @@
           "type": "user_message",
           "text": "permission please",
           "clientMessageId": "own-3",
-          "messageId": "own-3"
+          "messageId": "own-3",
+          "author": {
+            "accountId": "owner",
+            "label": "Owner",
+            "avatarRevision": null
+          }
         },
         "timestamp": "2026-01-01T00:00:00.000Z",
         "seqStart": 10,
@@ -866,6 +965,12 @@
             "endSeq": 13
           }
         ],
+        "turnMetrics": [
+          {
+            "label": "Model",
+            "value": "fake-fast"
+          }
+        ],
         "turnId": "uuid-4",
         "collapsed": []
       }
@@ -881,15 +986,15 @@
         "provider": "fake",
         "cwd": "<cwd>",
         "workspaceId": "workspace-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
         "effectiveThinkingOptionId": null,
         "runtimeInfo": {
           "provider": "fake",
           "sessionId": "fake-session-1",
-          "model": null,
+          "model": "fake-fast",
           "thinkingOptionId": null,
-          "modeId": null,
+          "modeId": "code",
           "extra": {
             "title": "three turns",
             "updatedAt": null
@@ -900,7 +1005,9 @@
         "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
         "status": "idle",
         "activeTurn": null,
+        "lastSettledTurnId": "uuid-4",
         "capabilities": {
+          "supportsAppendSystemPrompt": false,
           "supportsStreaming": true,
           "supportsSessionPersistence": true,
           "supportsSessionListing": true,
@@ -910,10 +1017,22 @@
           "supportsToolInvocations": true,
           "supportsRewindConversation": false,
           "supportsRewindFiles": false,
-          "supportsRewindBoth": false
+          "supportsRewindBoth": false,
+          "supportsHttpMcpServers": true
         },
-        "currentModeId": null,
-        "availableModes": [],
+        "currentModeId": "code",
+        "availableModes": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "description": "Answers only"
+          },
+          {
+            "id": "code",
+            "label": "Code",
+            "description": "Edits files"
+          }
+        ],
         "features": [
           {
             "type": "toggle",
@@ -944,6 +1063,7 @@
           "metadata": {
             "provider": "acp",
             "cwd": "<cwd>",
+            "model": "fake-fast",
             "title": "three turns"
           }
         },
@@ -953,7 +1073,9 @@
         "archivedAt": null,
         "requiresAttention": true,
         "attentionReason": "finished",
-        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z",
+        "waitingOn": 0,
+        "localWaitingOn": 0
       },
       "direction": "after",
       "projection": "projected",
@@ -976,6 +1098,9 @@
       },
       "hasOlder": false,
       "hasNewer": true,
+      "retirements": [],
+      "activeSegmentStartSeq": 0,
+      "totalCount": 12,
       "entries": [
         {
           "provider": "fake",
@@ -983,7 +1108,12 @@
             "type": "user_message",
             "text": "hello there",
             "clientMessageId": "own-1",
-            "messageId": "own-1"
+            "messageId": "own-1",
+            "author": {
+              "accountId": "owner",
+              "label": "Owner",
+              "avatarRevision": null
+            }
           },
           "timestamp": "2026-01-01T00:00:00.000Z",
           "seqStart": 1,
@@ -1013,6 +1143,12 @@
               "endSeq": 2
             }
           ],
+          "turnMetrics": [
+            {
+              "label": "Model",
+              "value": "fake-fast"
+            }
+          ],
           "turnId": "uuid-1",
           "collapsed": []
         },
@@ -1022,7 +1158,12 @@
             "type": "user_message",
             "text": "please use tools",
             "clientMessageId": "other-2",
-            "messageId": "other-2"
+            "messageId": "other-2",
+            "author": {
+              "accountId": "owner",
+              "label": "Owner",
+              "avatarRevision": null
+            }
           },
           "timestamp": "2026-01-01T00:00:00.000Z",
           "seqStart": 3,
@@ -1047,15 +1188,15 @@
         "provider": "fake",
         "cwd": "<cwd>",
         "workspaceId": "workspace-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
         "effectiveThinkingOptionId": null,
         "runtimeInfo": {
           "provider": "fake",
           "sessionId": "fake-session-1",
-          "model": null,
+          "model": "fake-fast",
           "thinkingOptionId": null,
-          "modeId": null,
+          "modeId": "code",
           "extra": {
             "title": "three turns",
             "updatedAt": null
@@ -1066,7 +1207,9 @@
         "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
         "status": "idle",
         "activeTurn": null,
+        "lastSettledTurnId": "uuid-4",
         "capabilities": {
+          "supportsAppendSystemPrompt": false,
           "supportsStreaming": true,
           "supportsSessionPersistence": true,
           "supportsSessionListing": true,
@@ -1076,10 +1219,22 @@
           "supportsToolInvocations": true,
           "supportsRewindConversation": false,
           "supportsRewindFiles": false,
-          "supportsRewindBoth": false
+          "supportsRewindBoth": false,
+          "supportsHttpMcpServers": true
         },
-        "currentModeId": null,
-        "availableModes": [],
+        "currentModeId": "code",
+        "availableModes": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "description": "Answers only"
+          },
+          {
+            "id": "code",
+            "label": "Code",
+            "description": "Edits files"
+          }
+        ],
         "features": [
           {
             "type": "toggle",
@@ -1110,6 +1265,7 @@
           "metadata": {
             "provider": "acp",
             "cwd": "<cwd>",
+            "model": "fake-fast",
             "title": "three turns"
           }
         },
@@ -1119,7 +1275,9 @@
         "archivedAt": null,
         "requiresAttention": true,
         "attentionReason": "finished",
-        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z",
+        "waitingOn": 0,
+        "localWaitingOn": 0
       },
       "direction": "after",
       "projection": "projected",
@@ -1142,6 +1300,9 @@
       },
       "hasOlder": true,
       "hasNewer": true,
+      "retirements": [],
+      "activeSegmentStartSeq": 0,
+      "totalCount": 12,
       "entries": [
         {
           "provider": "fake",
@@ -1233,15 +1394,15 @@
         "provider": "fake",
         "cwd": "<cwd>",
         "workspaceId": "workspace-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
         "effectiveThinkingOptionId": null,
         "runtimeInfo": {
           "provider": "fake",
           "sessionId": "fake-session-1",
-          "model": null,
+          "model": "fake-fast",
           "thinkingOptionId": null,
-          "modeId": null,
+          "modeId": "code",
           "extra": {
             "title": "three turns",
             "updatedAt": null
@@ -1252,7 +1413,9 @@
         "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
         "status": "idle",
         "activeTurn": null,
+        "lastSettledTurnId": "uuid-4",
         "capabilities": {
+          "supportsAppendSystemPrompt": false,
           "supportsStreaming": true,
           "supportsSessionPersistence": true,
           "supportsSessionListing": true,
@@ -1262,10 +1425,22 @@
           "supportsToolInvocations": true,
           "supportsRewindConversation": false,
           "supportsRewindFiles": false,
-          "supportsRewindBoth": false
+          "supportsRewindBoth": false,
+          "supportsHttpMcpServers": true
         },
-        "currentModeId": null,
-        "availableModes": [],
+        "currentModeId": "code",
+        "availableModes": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "description": "Answers only"
+          },
+          {
+            "id": "code",
+            "label": "Code",
+            "description": "Edits files"
+          }
+        ],
         "features": [
           {
             "type": "toggle",
@@ -1296,6 +1471,7 @@
           "metadata": {
             "provider": "acp",
             "cwd": "<cwd>",
+            "model": "fake-fast",
             "title": "three turns"
           }
         },
@@ -1305,7 +1481,9 @@
         "archivedAt": null,
         "requiresAttention": true,
         "attentionReason": "finished",
-        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z",
+        "waitingOn": 0,
+        "localWaitingOn": 0
       },
       "direction": "after",
       "projection": "projected",
@@ -1328,6 +1506,9 @@
       },
       "hasOlder": true,
       "hasNewer": true,
+      "retirements": [],
+      "activeSegmentStartSeq": 0,
+      "totalCount": 12,
       "entries": [
         {
           "provider": "fake",
@@ -1370,14 +1551,17 @@
             "items": [
               {
                 "text": "Read the file",
+                "status": "completed",
                 "completed": true
               },
               {
                 "text": "Edit the file",
+                "status": "completed",
                 "completed": true
               },
               {
                 "text": "Run the check",
+                "status": "in_progress",
                 "completed": false
               }
             ]
@@ -1410,6 +1594,12 @@
               "endSeq": 9
             }
           ],
+          "turnMetrics": [
+            {
+              "label": "Model",
+              "value": "fake-fast"
+            }
+          ],
           "turnId": "uuid-3",
           "collapsed": []
         }
@@ -1424,15 +1614,15 @@
         "provider": "fake",
         "cwd": "<cwd>",
         "workspaceId": "workspace-1",
-        "model": null,
+        "model": "fake-fast",
         "thinkingOptionId": null,
         "effectiveThinkingOptionId": null,
         "runtimeInfo": {
           "provider": "fake",
           "sessionId": "fake-session-1",
-          "model": null,
+          "model": "fake-fast",
           "thinkingOptionId": null,
-          "modeId": null,
+          "modeId": "code",
           "extra": {
             "title": "three turns",
             "updatedAt": null
@@ -1443,7 +1633,9 @@
         "lastUserMessageAt": "2026-01-01T00:00:00.000Z",
         "status": "idle",
         "activeTurn": null,
+        "lastSettledTurnId": "uuid-4",
         "capabilities": {
+          "supportsAppendSystemPrompt": false,
           "supportsStreaming": true,
           "supportsSessionPersistence": true,
           "supportsSessionListing": true,
@@ -1453,10 +1645,22 @@
           "supportsToolInvocations": true,
           "supportsRewindConversation": false,
           "supportsRewindFiles": false,
-          "supportsRewindBoth": false
+          "supportsRewindBoth": false,
+          "supportsHttpMcpServers": true
         },
-        "currentModeId": null,
-        "availableModes": [],
+        "currentModeId": "code",
+        "availableModes": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "description": "Answers only"
+          },
+          {
+            "id": "code",
+            "label": "Code",
+            "description": "Edits files"
+          }
+        ],
         "features": [
           {
             "type": "toggle",
@@ -1487,6 +1691,7 @@
           "metadata": {
             "provider": "acp",
             "cwd": "<cwd>",
+            "model": "fake-fast",
             "title": "three turns"
           }
         },
@@ -1496,7 +1701,9 @@
         "archivedAt": null,
         "requiresAttention": true,
         "attentionReason": "finished",
-        "attentionTimestamp": "2026-01-01T00:00:00.000Z"
+        "attentionTimestamp": "2026-01-01T00:00:00.000Z",
+        "waitingOn": 0,
+        "localWaitingOn": 0
       },
       "direction": "after",
       "projection": "projected",
@@ -1519,6 +1726,9 @@
       },
       "hasOlder": true,
       "hasNewer": false,
+      "retirements": [],
+      "activeSegmentStartSeq": 0,
+      "totalCount": 12,
       "entries": [
         {
           "provider": "fake",
@@ -1526,7 +1736,12 @@
             "type": "user_message",
             "text": "permission please",
             "clientMessageId": "own-3",
-            "messageId": "own-3"
+            "messageId": "own-3",
+            "author": {
+              "accountId": "owner",
+              "label": "Owner",
+              "avatarRevision": null
+            }
           },
           "timestamp": "2026-01-01T00:00:00.000Z",
           "seqStart": 10,
@@ -1586,6 +1801,12 @@
             {
               "startSeq": 13,
               "endSeq": 13
+            }
+          ],
+          "turnMetrics": [
+            {
+              "label": "Model",
+              "value": "fake-fast"
             }
           ],
           "turnId": "uuid-4",

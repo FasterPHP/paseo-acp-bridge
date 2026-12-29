@@ -178,7 +178,7 @@
             {
               "content": "Run the check",
               "priority": "medium",
-              "status": "pending"
+              "status": "in_progress"
             }
           ]
         }
@@ -550,7 +550,7 @@
             {
               "content": "Run the check",
               "priority": "medium",
-              "status": "pending"
+              "status": "in_progress"
             }
           ]
         }

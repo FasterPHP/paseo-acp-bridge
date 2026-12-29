@@ -315,6 +315,12 @@ export class TimelineMapper {
   private readonly turnOrigins = new Map<string, TurnOrigin>();
   /** A turn_started held until the next event says whose turn it is. */
   private heldStart: { turnId: string | null } | null = null;
+  /**
+   * A user message that came before its turn's `turn_started` (Paseo 0.23), held for it so that a
+   * client still sees the turn start first; once sent anyway its updates are gone and it only says
+   * whose turn starts.
+   */
+  private early: { readonly turnId: string; readonly clientMessageId?: string; outputs: MappedOutput[] } | null = null;
 
   constructor(options: TimelineMapperOptions) {
     this.sessionId = options.sessionId;
@@ -352,6 +358,8 @@ export class TimelineMapper {
     this.toolCalls.clear();
     this.reasoningId = null;
     this.sentText.clear();
+    // A held user message is in the history about to be sent; it still says whose turn starts.
+    if (this.early !== null) this.early.outputs = [];
   }
 
   /**
@@ -482,11 +490,18 @@ export class TimelineMapper {
   }
 
   /**
-   * Releases a `turn_started` still held because nothing followed it (call from a short timer, or
-   * before a turn ends). Normally the turn's user message follows at once and decides the origin.
+   * Releases a `turn_started` or a user message still held because nothing followed it (call from a
+   * short timer). Normally the other of the two follows at once.
    */
   flush(): MappedOutput[] {
-    return this.releaseStart();
+    const message = this.early?.outputs ?? [];
+    if (this.early !== null) this.early.outputs = [];
+    return [...message, ...this.releaseStart()];
+  }
+
+  /** Whether something waits for the next event, or for `flush`. */
+  get holding(): boolean {
+    return this.heldStart !== null || (this.early?.outputs.length ?? 0) > 0;
   }
 
   private endOrigin(turnId: string | undefined): TurnOrigin {
@@ -495,17 +510,19 @@ export class TimelineMapper {
   }
 
   /**
-   * One message of the agent's timeline subscription. `turn_started` is held until the next event,
-   * because Paseo sends it before the turn's user message, whose clientMessageId says whose turn it is.
+   * One message of the agent's timeline subscription. The turn's user message has the clientMessageId
+   * that says whose turn it is, and Paseo sends it after `turn_started` (up to 0.20 at least) or
+   * before it (0.23): whichever comes first is held until the next event, and the start goes out first.
    */
   stream(message: PaseoAgentTimelineEvent): MappedOutput[] {
     const event = message.event as AgentStreamEvent | { type: "replacement"; epoch: string } | { type: "subscription_restored" } | { type: "error"; error: string };
     switch (event.type) {
       case "replacement":
         this.heldStart = null;
+        this.early = null;
         return [{ type: "reset", reason: "replacement", epoch: event.epoch }];
       case "subscription_restored":
-        return [...this.releaseStart(), { type: "restored" }];
+        return [...this.flush(), { type: "restored" }];
       case "error":
         return [{ type: "subscription_error", error: event.error }];
       default:
@@ -515,41 +532,53 @@ export class TimelineMapper {
     const epoch = (message as { epoch?: string }).epoch;
     switch (event.type) {
       case "turn_started": {
-        const out = this.releaseStart();
+        const early = this.early;
+        this.early = null;
+        if (early !== null && early.turnId === event.turnId) {
+          this.heldStart = { turnId: early.turnId };
+          return [...this.releaseStart(early.clientMessageId), ...early.outputs];
+        }
+        const out = [...(early?.outputs ?? []), ...this.releaseStart()];
         this.heldStart = { turnId: event.turnId ?? null };
         return out;
       }
       case "timeline": {
         const item = event.item;
+        if (item.type === "user_message" && event.turnId !== undefined && this.heldStart === null && !this.turnOrigins.has(event.turnId)) {
+          const before = this.flush();
+          const outputs = this.item(item, { epoch: epoch ?? "unknown", seq: seq ?? 0 }, "live");
+          this.early = { turnId: event.turnId, ...(item.clientMessageId === undefined ? {} : { clientMessageId: item.clientMessageId }), outputs };
+          return before;
+        }
         const out =
           item.type === "user_message" && this.heldStart !== null && (event.turnId === undefined || event.turnId === this.heldStart.turnId)
             ? this.releaseStart(item.clientMessageId)
-            : this.releaseStart();
+            : this.flush();
         // Live timeline events carry seq and epoch in 0.17.5; the fallback only keeps IDs defined.
         return [...out, ...this.item(item, { epoch: epoch ?? "unknown", seq: seq ?? 0 }, "live")];
       }
       case "turn_completed": {
-        const out = this.releaseStart();
+        const out = this.flush();
         const usage = usageUpdate(event.usage);
         return [...out, ...(usage ? [this.update(usage)] : []), this.endTurn(event.turnId, "completed", {}, event.usage)];
       }
       case "turn_canceled":
-        return [...this.releaseStart(), this.endTurn(event.turnId, "cancelled", { reason: event.reason })];
+        return [...this.flush(), this.endTurn(event.turnId, "cancelled", { reason: event.reason })];
       case "turn_failed":
         return [
-          ...this.releaseStart(),
+          ...this.flush(),
           this.endTurn(event.turnId, "failed", {
             error: { message: event.error, ...(event.code !== undefined ? { code: event.code } : {}), ...(event.diagnostic !== undefined ? { diagnostic: event.diagnostic } : {}) },
           }),
         ];
       case "usage_updated": {
         const usage = usageUpdate(event.usage);
-        return [...this.releaseStart(), ...(usage ? [this.update(usage)] : [])];
+        return [...this.flush(), ...(usage ? [this.update(usage)] : [])];
       }
       case "permission_requested":
-        return [...this.releaseStart(), { type: "permission_requested", request: event.request, ...(event.turnId !== undefined ? { turnId: event.turnId } : {}) }];
+        return [...this.flush(), { type: "permission_requested", request: event.request, ...(event.turnId !== undefined ? { turnId: event.turnId } : {}) }];
       case "permission_resolved":
-        return [...this.releaseStart(), { type: "permission_resolved", requestId: event.requestId, resolution: event.resolution }];
+        return [...this.flush(), { type: "permission_resolved", requestId: event.requestId, resolution: event.resolution }];
       default:
         // thread_started, attention_required, mode_changed, model_changed, thinking_option_changed:
         // nothing in this mapping (config options are for a later change).
