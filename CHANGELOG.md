@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+Sessions archived in Paseo can be restored, and a prompt to one no longer leaves it running where Paseo does not show it. Importing a session now always gives it a new workspace unless you name one, and the bridge is built for Paseo 0.23.
 
 ### Breaking changes
 
